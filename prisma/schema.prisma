@@ -1,0 +1,102 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")   // Pooled connection for runtime queries
+  directUrl = env("DIRECT_URL")     // Direct connection for Prisma CLI migrations
+}
+
+// ---------------------------------------------------------------------------
+// Workspace — root tenant boundary. Every resource must be scoped to this.
+// ---------------------------------------------------------------------------
+model Workspace {
+  id        String   @id @default(cuid())
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  name String
+  plan String @default("free") // free | pro | enterprise — for future billing
+
+  users             User[]
+  monitoredCreators MonitoredCreator[]
+  creatorPosts      CreatorPost[]
+}
+
+// ---------------------------------------------------------------------------
+// User — maps 1:1 to Supabase Auth user. Never store passwords here.
+// ---------------------------------------------------------------------------
+model User {
+  id          String   @id // Must equal Supabase Auth UID exactly
+  workspaceId String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  email String @unique
+  role  String @default("member") // member | admin — for future RBAC enforcement
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId])
+}
+
+// ---------------------------------------------------------------------------
+// MonitoredCreator — seed list of LinkedIn creators tracked per workspace.
+// A workspace can monitor up to N creators. Never global/cross-tenant.
+// ---------------------------------------------------------------------------
+model MonitoredCreator {
+  id          String   @id @default(cuid())
+  workspaceId String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  linkedinUrl     String
+  linkedinId      String? // Unipile's internal ID for this creator (set after first fetch)
+  name            String
+  avatarUrl       String?
+  followersCount  Int     @default(0)
+  isActive        Boolean @default(true)
+
+  workspace    Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  creatorPosts CreatorPost[]
+
+  // A workspace cannot monitor the same LinkedIn URL twice
+  @@unique([workspaceId, linkedinUrl])
+  @@index([workspaceId])
+  @@index([isActive])
+}
+
+// ---------------------------------------------------------------------------
+// CreatorPost — stores ingested LinkedIn posts. Structured for outlier
+// scoring by the Python FastAPI AI service.
+// ---------------------------------------------------------------------------
+model CreatorPost {
+  id                 String   @id @default(cuid())
+  workspaceId        String
+  monitoredCreatorId String?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  platformPostId String   @unique             // Unipile/LinkedIn post ID — prevents re-ingestion
+  author         String
+  postText       String   @db.Text            // LinkedIn posts can be up to 3000 chars
+  postUrl        String?                      // Direct URL to the original LinkedIn post
+
+  likes         Int   @default(0)
+  comments      Int   @default(0)
+  reposts       Int   @default(0)
+  followers     Int   @default(0)             // Author's follower count at time of capture
+  outlierScore  Float @default(0.0)           // Set by Python AI service; 0.0 = unscored
+
+  postedAt DateTime // The actual date the creator published the post on LinkedIn
+
+  workspace        Workspace         @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  monitoredCreator MonitoredCreator? @relation(fields: [monitoredCreatorId], references: [id], onDelete: SetNull)
+
+  @@index([workspaceId])
+  @@index([monitoredCreatorId])
+  @@index([postedAt])
+  @@index([outlierScore])                     // Fast queries to surface top-scoring posts
+  @@index([workspaceId, postedAt])            // Composite: efficient tenant time-range queries
+}

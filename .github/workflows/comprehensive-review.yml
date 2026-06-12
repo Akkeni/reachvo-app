@@ -1,0 +1,45 @@
+# .github/workflows/reachvo-review.yml
+name: Reachvo App PR Review & Testing
+on: [pull_request]
+
+jobs:
+  # 1. PR Agent Review
+  pr-agent:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: codiumai/pr-agent@main
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+
+  # 2. Next.js Unit Tests
+  nextjs-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v3
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - run: npm ci
+      - run: npm test  # Vitest
+
+  # 3. Code Coverage
+  coverage:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v3
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - run: npm ci
+      - run: npm run test:coverage
+
+  # 4. Integration Tests
+  integration:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v3
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - run: npm ci
+      - run: npm run test:integration
