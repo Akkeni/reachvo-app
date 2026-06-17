@@ -1,0 +1,29 @@
+import { prisma } from '@/lib/prisma';
+
+export class CreatorModel {
+  static async upsertCreator(params: {
+    workspaceId: string;
+    linkedinUrl: string;
+    name: string;
+    tier: string;
+    category?: string;
+  }) {
+    const { workspaceId, linkedinUrl, name, tier, category } = params;
+    return prisma.monitoredCreator.upsert({
+      where: {
+        workspaceId_linkedinUrl: {
+          workspaceId,
+          linkedinUrl,
+        },
+      },
+      update: {},
+      create: {
+        workspaceId,
+        linkedinUrl,
+        name,
+        tier,
+        category: category || 'general',
+      },
+    });
+  }
+}

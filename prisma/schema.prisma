@@ -22,6 +22,7 @@ model Workspace {
   users             User[]
   monitoredCreators MonitoredCreator[]
   creatorPosts      CreatorPost[]
+  creatorCandidates CreatorCandidate[]
 }
 
 // ---------------------------------------------------------------------------
@@ -51,15 +52,27 @@ model MonitoredCreator {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
-  linkedinUrl     String
-  linkedinId      String? // Unipile's internal ID for this creator (set after first fetch)
-  name            String
-  avatarUrl       String?
-  followersCount  Int     @default(0)
-  isActive        Boolean @default(true)
+  linkedinUrl       String
+  linkedinId        String? // Unipile's internal ID for this creator (set after first fetch)
+  name              String
+  headline          String?
+  bio               String?
+  avatarUrl         String?
+  category          String   @default("general")
+  languageCode      String?  @default("en")
+  countryCode       String?
+  location          String?
+  rawMetadata       Json?
+  followersCount    Int      @default(0)
+  avgEngagementRate Float    @default(0.0) // Persisted for O(1) outlier scoring
+  priorityScore     Int      @default(1)
+  isActive          Boolean  @default(true)
+  lastFetchedAt     DateTime?
+  tier              String   @default("standard") // "top" | "standard" — drives cron frequency
 
   workspace    Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   creatorPosts CreatorPost[]
+  creatorCandidates CreatorCandidate[]
 
   // A workspace cannot monitor the same LinkedIn URL twice
   @@unique([workspaceId, linkedinUrl])
@@ -87,6 +100,8 @@ model CreatorPost {
   comments      Int   @default(0)
   reposts       Int   @default(0)
   followers     Int   @default(0)             // Author's follower count at time of capture
+  engagementScore Float @default(0.0)         // likes + (comments×2) + (reposts×3)
+  engagementRate  Float @default(0.0)         // engagementScore / max(followers, 1)
   outlierScore  Float @default(0.0)           // Set by Python AI service; 0.0 = unscored
 
   postedAt DateTime // The actual date the creator published the post on LinkedIn
@@ -99,4 +114,97 @@ model CreatorPost {
   @@index([postedAt])
   @@index([outlierScore])                     // Fast queries to surface top-scoring posts
   @@index([workspaceId, postedAt])            // Composite: efficient tenant time-range queries
+}
+
+// ---------------------------------------------------------------------------
+// CreatorCandidate — stores automatically discovered creator candidates
+// ---------------------------------------------------------------------------
+model CreatorCandidate {
+  id                      String            @id @default(cuid())
+  workspaceId             String
+  createdAt               DateTime          @default(now())
+  updatedAt               DateTime          @updatedAt
+
+  linkedinUrl             String
+  name                    String?
+  headline                String?
+  bio                     String?
+  avatarUrl               String?
+  location                String?
+  rawMetadata             Json?
+  followersCount          Int               @default(0)
+  avgEngagementRate       Float             @default(0.0)
+  discoveredFromCreatorId String?
+  discoveryReason         String            // "reposted_viral" | "frequent_commenter" | "manual"
+  candidateScore          Int               @default(0)
+  status                  String            @default("pending") // "pending" | "approved" | "rejected"
+  commentLikes            Int               @default(0)
+
+  workspace               Workspace         @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  discoveredFrom          MonitoredCreator? @relation(fields: [discoveredFromCreatorId], references: [id], onDelete: SetNull)
+
+  @@unique([workspaceId, linkedinUrl])
+  @@index([workspaceId])
+  @@index([status])
+}
+
+// ---------------------------------------------------------------------------
+// ViralFinderResult — cache for on-demand analyses
+// ---------------------------------------------------------------------------
+model ViralFinderResult {
+  id          String   @id @default(cuid())
+  workspaceId String
+  createdAt   DateTime @default(now())
+
+  linkedinUrl   String
+  expiresAt     DateTime
+  resultPayload Json     // Scored + annotated post list
+
+  @@unique([workspaceId, linkedinUrl])
+  @@index([workspaceId])
+  @@index([expiresAt])
+}
+
+// ---------------------------------------------------------------------------
+// IngestionAuditLog — immutable audit trail for pipeline 1 & 2
+// ---------------------------------------------------------------------------
+model IngestionAuditLog {
+  id          String   @id @default(cuid())
+  createdAt   DateTime @default(now())
+
+  workspaceId        String
+  monitoredCreatorId String?  // null for Viral Finder on-demand
+  jobId              String   // BullMQ job ID or "on-demand"
+  pipelineType       String   // "seed_monitor" | "viral_finder"
+  status             String   // "success" | "partial" | "failed"
+  postsIngested      Int      @default(0)
+  errorMessage       String?  @db.Text
+
+  @@index([workspaceId])
+  @@index([createdAt])
+  @@index([pipelineType])
+}
+
+// ---------------------------------------------------------------------------
+// AiAuditLog — immutable LLM invocation audit trail (AI Governance §12–13)
+// ---------------------------------------------------------------------------
+model AiAuditLog {
+  id          String   @id @default(cuid())
+  createdAt   DateTime @default(now())
+
+  workspaceId   String
+  userId        String           // The user who triggered the LLM call
+  feature       String           // "hook_generator" | future features
+  provider      String           // "GEMINI" | "CLAUDE" | "OPENAI"
+  promptVersion String           // e.g. "hook_generation_v1"
+  status        String           // "success" | "failed" | "invalid_output"
+  latencyMs     Int              // LLM response latency in milliseconds
+  errorMessage  String? @db.Text // Error message if failed — never includes raw prompts
+
+  // Raw prompts and responses are NEVER stored here (AI Governance §12)
+
+  @@index([workspaceId])
+  @@index([userId])
+  @@index([feature])
+  @@index([createdAt])
 }

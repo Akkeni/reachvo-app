@@ -43,3 +43,4 @@ next-env.d.ts
 # ai review scripts
 .ai-review.yaml
 review.sh
+.aider*
