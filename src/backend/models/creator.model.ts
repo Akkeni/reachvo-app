@@ -26,4 +26,17 @@ export class CreatorModel {
       },
     });
   }
+
+  static async getMonitoredCreator(workspaceId: string, linkedinUrl: string) {
+    return prisma.monitoredCreator.findFirst({
+      where: {
+        workspaceId,
+        linkedinUrl: {
+          equals: linkedinUrl,
+          mode: 'insensitive',
+        },
+      },
+    });
+  }
 }
+

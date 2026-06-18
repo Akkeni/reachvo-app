@@ -25,6 +25,7 @@ vi.mock('bullmq', () => ({
 
 vi.mock('@/lib/queue/redis', () => ({
   getRedisConnection: vi.fn(() => ({})),
+  createDedicatedRedisConnection: vi.fn(() => ({})),
 }));
 
 vi.mock('@/lib/queue/queues', () => ({

@@ -23,6 +23,11 @@ model Workspace {
   monitoredCreators MonitoredCreator[]
   creatorPosts      CreatorPost[]
   creatorCandidates CreatorCandidate[]
+  viralFinderResults ViralFinderResult[]
+  ingestionAuditLogs IngestionAuditLog[]
+  aiAuditLogs        AiAuditLog[]
+  hookGenerations    HookGeneration[]
+  hookAnalytics      HookAnalytics?
 }
 
 // ---------------------------------------------------------------------------
@@ -114,6 +119,7 @@ model CreatorPost {
   @@index([postedAt])
   @@index([outlierScore])                     // Fast queries to surface top-scoring posts
   @@index([workspaceId, postedAt])            // Composite: efficient tenant time-range queries
+  @@index([workspaceId, outlierScore])        // Composite: efficient tenant outlier queries
 }
 
 // ---------------------------------------------------------------------------
@@ -160,6 +166,8 @@ model ViralFinderResult {
   expiresAt     DateTime
   resultPayload Json     // Scored + annotated post list
 
+  workspace     Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
   @@unique([workspaceId, linkedinUrl])
   @@index([workspaceId])
   @@index([expiresAt])
@@ -180,8 +188,11 @@ model IngestionAuditLog {
   postsIngested      Int      @default(0)
   errorMessage       String?  @db.Text
 
+  workspace          Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
   @@index([workspaceId])
   @@index([createdAt])
+  @@index([workspaceId, createdAt(sort: Desc)])
   @@index([pipelineType])
 }
 
@@ -203,8 +214,60 @@ model AiAuditLog {
 
   // Raw prompts and responses are NEVER stored here (AI Governance §12)
 
+  workspace     Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
   @@index([workspaceId])
   @@index([userId])
   @@index([feature])
   @@index([createdAt])
+  @@index([workspaceId, createdAt(sort: Desc)])
+}
+
+// ---------------------------------------------------------------------------
+// HookGeneration — Store every generation for the Hook Library dataset
+// ---------------------------------------------------------------------------
+model HookGeneration {
+  id             String   @id @default(cuid())
+  workspaceId    String
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  topic          String   @db.Text
+  targetAudience String
+  tone           String
+  framework      String   // "curiosity" | "contrarian" | "authority" | "story" | "mistake" | "prediction" | "hot_take" | "case_study"
+  
+  // Store all generated hooks as a JSON array
+  generatedHooks Json     // Array of objects: { hook: string, prediction: number }
+  
+  // Track which hook the user copied/selected
+  selectedHook   String?  @db.Text
+  copiedAt       DateTime?
+
+  // Track user feedback (like/dislike) for variants
+  feedback       Json?    // Map: { "hook_text": "good" | "bad" }
+
+  workspace      Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId])
+  @@index([framework])
+}
+
+// ---------------------------------------------------------------------------
+// HookAnalytics — Aggregated metrics per workspace (drives dashboards)
+// ---------------------------------------------------------------------------
+model HookAnalytics {
+  id              String   @id @default(cuid())
+  workspaceId     String   @unique
+  updatedAt       DateTime @updatedAt
+
+  hooksGenerated  Int      @default(0)
+  hooksCopied     Int      @default(0)
+  hooksRegenerated Int      @default(0)
+  hooksLiked      Int      @default(0)
+  hooksDisliked   Int      @default(0)
+
+  workspace       Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId])
 }

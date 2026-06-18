@@ -7,7 +7,7 @@ const AnalyzeSchema = z.object({
 });
 
 export class ViralFinderController {
-  static async handleAnalyzeRequest(workspaceId: string, payload: unknown) {
+  static async handleAnalyzeRequest(workspaceId: string, userId: string, payload: unknown) {
     const result = AnalyzeSchema.safeParse(payload);
     if (!result.success) {
       return NextResponse.json({ error: result.error }, { status: 400 });
@@ -16,6 +16,7 @@ export class ViralFinderController {
     try {
       const data = await ViralFinderService.analyzeUrl(
         workspaceId,
+        userId,
         result.data.linkedinUrl
       );
       return NextResponse.json(data);

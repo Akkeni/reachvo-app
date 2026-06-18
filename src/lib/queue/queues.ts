@@ -32,3 +32,11 @@ export const creatorEnrichmentQueue = new Queue('creator-enrichment', {
   },
 });
 
+export const cronDispatcherQueue = new Queue('cron-dispatcher', {
+  connection: getRedisConnection() as unknown as QueueOptions['connection'],
+  defaultJobOptions: {
+    attempts: 1, // Dispatcher jobs don't need retries; they just enqueue other jobs
+    removeOnComplete: true,
+    removeOnFail: true
+  },
+});

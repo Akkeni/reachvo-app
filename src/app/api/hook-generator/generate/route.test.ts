@@ -4,7 +4,7 @@ import { POST as HookGeneratorPOST } from './route';
 vi.mock('server-only', () => ({}));
 
 describe('Hook Generator API Endpoint', () => {
-  it('returns 400 for invalid request payload', async () => {
+  it('returns 400 for invalid request payload (missing / invalid fields)', async () => {
     const token = process.env.API_SECRET_TOKEN || 'reachvo_api_token_secure_9a8b7c6d5e';
     const req = new Request('http://localhost/api/hook-generator/generate', {
       method: 'POST',
@@ -13,8 +13,8 @@ describe('Hook Generator API Endpoint', () => {
       },
       body: JSON.stringify({
         topic: 'A', // Too short (min 3)
-        persona: 'Test',
-        viralPostIds: [] // Empty array (min 1)
+        targetAudience: '', // Too short
+        linkedinUrl: 'not-a-url',
       })
     });
 
@@ -23,6 +23,6 @@ describe('Hook Generator API Endpoint', () => {
     
     const body = await res.json();
     expect(body.error).toBeDefined();
-    expect(JSON.stringify(body.error)).toContain('expected string to have >=3 characters');
+    expect(JSON.stringify(body.error)).toContain('Invalid LinkedIn profile URL format');
   });
 });

@@ -1,9 +1,10 @@
-import { Worker, Job, QueueOptions } from 'bullmq';
-import { getRedisConnection } from '@/lib/queue/redis';
+import { Worker, Job } from 'bullmq';
+import { createDedicatedRedisConnection } from '@/lib/queue/redis';
 import { prisma } from '@/lib/prisma';
 import { callFastAPI } from '@/lib/internal-api/client';
 import { postScoringQueue } from '@/lib/queue/queues';
 import { _ISO_ALPHA2_CODES } from '@/lib/constants';
+import { sanitizeLogErrorMessage } from '@/lib/utils/sanitizer';
 
 interface IngestionJobData {
   workspaceId: string;
@@ -148,7 +149,7 @@ export const processIngestionJob = async (job: Job<IngestionJobData>) => {
         jobId: job.id || 'unknown',
         pipelineType: 'seed_monitor',
         status: 'failed',
-        errorMessage,
+        errorMessage: sanitizeLogErrorMessage(errorMessage),
       },
     });
     throw error;
@@ -159,8 +160,7 @@ export const postIngestionWorker = new Worker<IngestionJobData>(
   'post-ingestion',
   processIngestionJob,
   {
-    connection:
-      getRedisConnection() as unknown as QueueOptions['connection'],
+    connection: createDedicatedRedisConnection() as any,
     concurrency: 1,
     limiter: {
       max: 10,

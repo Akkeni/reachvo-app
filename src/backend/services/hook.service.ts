@@ -1,28 +1,29 @@
 import { PostModel } from '@/backend/models/post.model';
 import { AuditModel } from '@/backend/models/audit.model';
+import { HookModel } from '@/backend/models/hook.model';
 import { callFastAPI } from '@/lib/internal-api/client';
+import { sanitizeLogErrorMessage } from '@/lib/utils/sanitizer';
 
 export class HookService {
   static async generateHooks(params: {
     workspaceId: string;
     userId: string;
     topic: string;
-    persona: string;
-    viralPostIds: string[];
+    targetAudience: string;
+    linkedinUrl: string;
+    tone: string;
+    framework?: string;
   }) {
-    const { workspaceId, userId, topic, persona, viralPostIds } = params;
+    const { workspaceId, userId, topic, targetAudience, linkedinUrl, tone, framework = 'general' } = params;
 
-    const posts = await PostModel.getPostsByIdsAndWorkspace(viralPostIds, workspaceId);
-
-    if (posts.length === 0) {
-      throw new Error('No valid posts found for the provided IDs');
+    // Fetch top scoring posts globally in the workspace
+    const posts = await PostModel.getTopScoringPosts(workspaceId, 100);
+    console.log('posts fetchedk ', posts.length);
+    if (posts.length < 5) {
+      throw new Error(
+        'Not enough creator post data available. Please seed or ingest more creator posts first.'
+      );
     }
-
-    const viralHooks = posts.map((p) => {
-      const text = p.postText || '';
-      const sentences = text.split(/[.!?\n]/);
-      return sentences[0].substring(0, 200).trim() || text.substring(0, 100);
-    });
 
     const start = Date.now();
     let response;
@@ -30,21 +31,30 @@ export class HookService {
     let status = 'success';
 
     try {
+      console.log('calling fast api ', topic);
       response = await callFastAPI<{
-        hooks: string[];
+        hooks: { hook: string; engagement_prediction: number }[];
         provider: string;
         prompt_version: string;
+        cluster_lift_scores: number[];
       }>('/internal/generate/hooks', {
         workspace_id: workspaceId,
         topic,
-        persona,
-        viral_post_ids: posts.map((p) => p.id),
-        viral_hooks: viralHooks,
+        linkedin_url: linkedinUrl,
+        target_audience: targetAudience,
+        tone,
+        framework,
+        posts: posts.map((p) => ({
+          id: p.id,
+          post_text: p.postText,
+          outlier_score: p.outlierScore,
+        })),
       });
+      console.log('response from fast api ', response);
     } catch (e: unknown) {
       status = 'failed';
       errorMsg = e instanceof Error ? e.message : String(e);
-      response = { hooks: [], provider: 'UNKNOWN', prompt_version: 'unknown' };
+      response = { hooks: [], provider: 'UNKNOWN', prompt_version: 'unknown', cluster_lift_scores: [] };
     }
 
     const latencyMs = Date.now() - start;
@@ -57,13 +67,25 @@ export class HookService {
       promptVersion: response.prompt_version,
       status,
       latencyMs,
-      errorMessage: errorMsg,
+      errorMessage: sanitizeLogErrorMessage(errorMsg),
     });
 
     if (status === 'failed') {
       throw new Error(errorMsg || 'Failed to generate hooks');
     }
 
-    return response;
+    const savedGen = await HookModel.createGeneration({
+      workspaceId,
+      topic,
+      targetAudience,
+      tone,
+      framework,
+      generatedHooks: response.hooks,
+    });
+
+    return {
+      ...response,
+      generationId: savedGen.id,
+    };
   }
 }

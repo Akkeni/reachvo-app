@@ -1,5 +1,5 @@
-import { Worker, Job, QueueOptions } from 'bullmq';
-import { getRedisConnection } from '@/lib/queue/redis';
+import { Worker, Job } from 'bullmq';
+import { createDedicatedRedisConnection } from '@/lib/queue/redis';
 import { prisma } from '@/lib/prisma';
 import { callFastAPI } from '@/lib/internal-api/client';
 import { creatorEnrichmentQueue } from '@/lib/queue/queues';
@@ -129,8 +129,7 @@ export const postScoringWorker = new Worker<ScoringJobData>(
     }
   },
   {
-    connection:
-      getRedisConnection() as unknown as QueueOptions['connection'],
+    connection: createDedicatedRedisConnection() as any,
     concurrency: 5,
   }
 );

@@ -1,5 +1,5 @@
-import { Worker, Job, QueueOptions } from 'bullmq';
-import { getRedisConnection } from '@/lib/queue/redis';
+import { Worker, Job } from 'bullmq';
+import { createDedicatedRedisConnection } from '@/lib/queue/redis';
 import { prisma } from '@/lib/prisma';
 import { callFastAPI } from '@/lib/internal-api/client';
 
@@ -150,7 +150,7 @@ export const creatorEnrichmentWorker = new Worker<CreatorEnrichmentJobData>(
   'creator-enrichment',
   processCreatorEnrichmentJob,
   {
-    connection: getRedisConnection() as unknown as QueueOptions['connection'],
+    connection: createDedicatedRedisConnection() as any,
     concurrency: 1, // Slow processing to respect API rate limits
     limiter: {
       max: 1,

@@ -3,5 +3,5 @@ import { ViralFinderController } from '@/backend/controllers/viral-finder.contro
 
 export const POST = withAuth(async (request, context) => {
   const body = await request.json();
-  return ViralFinderController.handleAnalyzeRequest(context.workspaceId, body);
+  return ViralFinderController.handleAnalyzeRequest(context.workspaceId, context.userId, body);
 });

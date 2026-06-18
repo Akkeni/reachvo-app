@@ -6,14 +6,18 @@ export class AuditModel {
     jobId: string;
     pipelineType: string;
     status: string;
+    postsIngested?: number;
+    errorMessage?: string | null;
   }) {
-    const { workspaceId, jobId, pipelineType, status } = params;
+    const { workspaceId, jobId, pipelineType, status, postsIngested = 0, errorMessage = null } = params;
     return prisma.ingestionAuditLog.create({
       data: {
         workspaceId,
         jobId,
         pipelineType,
         status,
+        postsIngested,
+        errorMessage,
       },
     });
   }

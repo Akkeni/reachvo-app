@@ -1,13 +1,19 @@
 import IORedis from 'ioredis';
 
-let _connection: IORedis | null = null;
+let _sharedConnection: IORedis | null = null;
+
+const REDIS_CONFIG = {
+  maxRetriesPerRequest: null,
+  enableReadyCheck: false,
+};
 
 export function getRedisConnection(): IORedis {
-  if (!_connection) {
-    _connection = new IORedis(process.env.REDIS_URL!, {
-      maxRetriesPerRequest: null,
-      enableReadyCheck: false,
-    });
+  if (!_sharedConnection) {
+    _sharedConnection = new IORedis(process.env.REDIS_URL!, REDIS_CONFIG);
   }
-  return _connection;
+  return _sharedConnection;
+}
+
+export function createDedicatedRedisConnection(): IORedis {
+  return new IORedis(process.env.REDIS_URL!, REDIS_CONFIG);
 }
