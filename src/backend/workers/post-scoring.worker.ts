@@ -2,7 +2,6 @@ import { Worker, Job, ConnectionOptions } from 'bullmq';
 import { createDedicatedRedisConnection } from '@/lib/queue/redis';
 import { prisma } from '@/lib/prisma';
 import { callFastAPI } from '@/lib/internal-api/client';
-import { HEADLINE_FILTER_KEYWORDS } from '@/lib/constants';
 import { extractCandidatesFromPost } from '@/backend/workers/lib/candidate-extraction';
 
 interface ScoringJobData {

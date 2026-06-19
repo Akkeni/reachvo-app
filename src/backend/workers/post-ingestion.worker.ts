@@ -126,7 +126,8 @@ export const processIngestionJob = async (job: Job<IngestionJobData>) => {
 
     let category = creator.category;
     if (category === 'general' || category === 'Other') {
-      const desc = (result.headline || result.bio || (result.rawMetadata as any)?.description || '').toLowerCase();
+      const rawDesc = result.headline || result.bio || (result.rawMetadata as Record<string, unknown>)?.description;
+      const desc = (typeof rawDesc === 'string' ? rawDesc : '').toLowerCase();
       if (desc.includes('investor') || desc.includes('venture capitalist') || desc.includes('vc') || desc.includes('funding') || desc.includes('partner at')) {
         category = 'Investor';
       } else if (desc.includes('founder') || desc.includes('ceo') || desc.includes('co-founder') || desc.includes('creator')) {
@@ -266,7 +267,7 @@ const _COUNTRY_NAME_TO_CODE = ((): Map<string, string> => {
  * Returns null when no confident match is found — callers should treat null as
  * "country unknown" and never guess.
  */
-export async function deriveCountryCode(location: string | null | undefined, rawMetadata?: any): Promise<string | null> {
+export async function deriveCountryCode(location: string | null | undefined, rawMetadata?: unknown): Promise<string | null> {
   const loc = location ? location.trim() : '';
 
   // 1. Try Nominatim Geocoding API first
@@ -361,8 +362,9 @@ export async function deriveCountryCode(location: string | null | undefined, raw
 
   // 3. Fall back to locale only if everything else failed
   if (rawMetadata) {
-    const meta = rawMetadata as any;
-    const defaultLocale = meta.specifics?.default_locale || meta.default_locale;
+    const meta = rawMetadata as Record<string, unknown>;
+    const specifics = meta.specifics as Record<string, unknown> | undefined;
+    const defaultLocale = specifics?.default_locale || meta.default_locale;
     if (typeof defaultLocale === 'string') {
       const parts = defaultLocale.split(/[-_]/);
       const parsedCode = parts[parts.length - 1]?.toUpperCase();
