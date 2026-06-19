@@ -1,9 +1,12 @@
 import { NextResponse } from 'next/server';
-import { WORKSPACE_ID } from '@/lib/constants'
+import { createClient } from '@/lib/supabase/server';
+import { AuthService } from '@/backend/services/auth.service';
+
 export interface AuthenticatedRequestContext<T = Record<string, string>> {
   workspaceId: string;
   userId: string;
   params: T;
+  role: string;
 }
 
 export type AuthenticatedRouteHandler<T = Record<string, string>> = (
@@ -12,40 +15,37 @@ export type AuthenticatedRouteHandler<T = Record<string, string>> = (
 ) => Promise<NextResponse> | NextResponse;
 
 /**
- * Middleware wrapper to enforce authentication and inject workspaceId/userId context.
+ * Middleware wrapper to enforce authentications and resolve workspaceId/userId context.
  */
 export function withAuth<T = Record<string, string>>(handler: AuthenticatedRouteHandler<T>) {
   return async (request: Request, context?: { params?: Promise<T> | T }) => {
-    // TODO: Re-enable token validation after testing
-    // Validate API token if configured in environment
-    // const expectedToken = process.env.API_SECRET_TOKEN;
-    // if (expectedToken) {
-    //   const authHeader = request.headers.get('Authorization') || request.headers.get('x-api-token');
-    //   const token = authHeader?.startsWith('Bearer ') ? authHeader.substring(7) : authHeader;
-    //   if (token !== expectedToken) {
-    //     return NextResponse.json({ error: 'Unauthorized: Invalid API Token' }, { status: 401 });
-    //   }
-    // }
+    try {
+      const supabase = await createClient();
+      const { data: { user }, error } = await supabase.auth.getUser();
 
-    // Extract headers or mock session variables for local verification
-    let workspaceId = request.headers.get('x-workspace-id');
-    let userId = request.headers.get('x-user-id');
+      if (error || !user) {
+        return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+      }
 
-    if (process.env.NODE_ENV !== 'production') {
-      // In local dev, allow falling back to mocks
-      workspaceId = workspaceId || WORKSPACE_ID;
-      userId = userId || 'default-user';
+      // Fetch user profile securely to resolve role and parent workspace boundaries
+      const userContext = await AuthService.getUserContext(user.id);
+      if (!userContext) {
+        return NextResponse.json({ error: 'Unauthorized: Profile synchronization pending' }, { status: 401 });
+      }
+
+      const resolvedParams = context?.params
+        ? (context.params instanceof Promise ? await context.params : context.params)
+        : ({} as T);
+
+      return handler(request, {
+        workspaceId: userContext.workspaceId,
+        userId: userContext.id,
+        role: userContext.role,
+        params: resolvedParams,
+      });
+    } catch {
+      return NextResponse.json({ error: 'Internal Server Error' }, { status: 500 });
     }
-
-    if (!workspaceId || !userId) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
-
-    const resolvedParams = context?.params
-      ? (context.params instanceof Promise ? await context.params : context.params)
-      : ({} as T);
-
-    return handler(request, { workspaceId, userId, params: resolvedParams });
   };
 }
 
@@ -54,14 +54,9 @@ export function withAuth<T = Record<string, string>>(handler: AuthenticatedRoute
  */
 export function withRole<T = Record<string, string>>(role: string, handler: AuthenticatedRouteHandler<T>) {
   return withAuth<T>(async (request, context) => {
-    // Resolve user role
-    const userRole = request.headers.get('x-user-role') || 'admin';
-
-    if (userRole !== role) {
+    if (context.role !== role) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
     }
-
     return handler(request, context);
   });
 }
-

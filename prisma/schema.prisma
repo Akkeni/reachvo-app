@@ -30,6 +30,7 @@ model Workspace {
   hookAnalytics      HookAnalytics?
   trackedCompetitors TrackedCompetitor[]
   competitorPosts    CompetitorPost[]
+  authAuditLogs      AuthAuditLog[]
 }
 
 // ---------------------------------------------------------------------------
@@ -343,4 +344,28 @@ model CompetitorPost {
   @@index([workspaceId, postedAt])
   @@index([workspaceId, outlierScore])
 }
+
+// ---------------------------------------------------------------------------
+// AuthAuditLog — immutable log for security-critical authentication events
+// ---------------------------------------------------------------------------
+model AuthAuditLog {
+  id            String   @id @default(cuid())
+  createdAt     DateTime @default(now())
+  userId        String?
+  workspaceId   String?
+  event         String
+  provider      String
+  ipAddress     String?
+  userAgent     String?
+  status        String
+  failureReason String?  @db.Text
+
+  workspace Workspace? @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([event])
+  @@index([createdAt])
+  @@index([workspaceId, createdAt(sort: Desc)])
+}
+
 

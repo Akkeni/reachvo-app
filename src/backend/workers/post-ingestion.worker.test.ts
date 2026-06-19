@@ -74,7 +74,7 @@ describe('Post Ingestion Worker - Tenant Isolation & Edge Cases', () => {
   });
 });
 
-import { deriveCountryCode } from './post-ingestion.worker';
+import { deriveCountryCode } from './lib/country-derivation';
 
 describe('deriveCountryCode - Reliable Priority and US Fallback Prevention', () => {
   beforeEach(() => {
