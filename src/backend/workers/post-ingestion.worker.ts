@@ -1,9 +1,25 @@
-import { Worker, Job } from 'bullmq';
+import { Worker, Job, ConnectionOptions } from 'bullmq';
 import { createDedicatedRedisConnection } from '@/lib/queue/redis';
 import { prisma } from '@/lib/prisma';
+import { Prisma } from '@prisma/client';
 import { callFastAPI } from '@/lib/internal-api/client';
 import { postScoringQueue } from '@/lib/queue/queues';
-import { _ISO_ALPHA2_CODES } from '@/lib/constants';
+import {
+  _ISO_ALPHA2_CODES,
+  GEOCONTEXT_API_BASE_URL,
+  GEOCONTEXT_USER_AGENT,
+  US_CITIES_AND_STATES,
+  UK_CITIES,
+  CA_CITIES,
+  DE_CITIES,
+  FR_CITIES,
+  NL_CITIES,
+  ES_CITIES,
+  IE_CITIES,
+  IN_CITIES,
+  SG_CITIES,
+  JP_CITIES
+} from '@/lib/constants';
 import { sanitizeLogErrorMessage } from '@/lib/utils/sanitizer';
 
 interface IngestionJobData {
@@ -42,7 +58,7 @@ export const processIngestionJob = async (job: Job<IngestionJobData>) => {
       avgEngagementRate?: number;
       bio?: string;
       location?: string;
-      rawMetadata?: any;
+      rawMetadata?: unknown;
       headline?: string;
       avatarUrl?: string;
       followersCount?: number;
@@ -59,8 +75,9 @@ export const processIngestionJob = async (job: Job<IngestionJobData>) => {
     const isRestricted = result.status === 'restricted';
 
     // 3. Persist posts & calculate average engagement rate
-    let avgEngagementRate = 0.0;
+    let avgEngagementRate = creator.avgEngagementRate;
     if (isRestricted) {
+      avgEngagementRate = 0.0;
       // Clean up any existing posts for this creator if it is now marked as restricted
       await prisma.creatorPost.deleteMany({
         where: { monitoredCreatorId: creatorId }
@@ -95,21 +112,47 @@ export const processIngestionJob = async (job: Job<IngestionJobData>) => {
         data: mappedPosts,
         skipDuplicates: true,
       });
+    } else if (result.avgEngagementRate && result.avgEngagementRate > 0) {
+      avgEngagementRate = result.avgEngagementRate;
     }
 
-    // 4. Update creator
+    // 4. Update creator and refine category/country dynamically
+    let derivedCountry: string | null = creator.countryCode;
+    if (!isRestricted && (result.location || result.rawMetadata)) {
+      if (!derivedCountry || (result.location && result.location !== creator.location)) {
+        derivedCountry = await deriveCountryCode(result.location ?? creator.location, result.rawMetadata);
+      }
+    }
+
+    let category = creator.category;
+    if (category === 'general' || category === 'Other') {
+      const desc = (result.headline || result.bio || (result.rawMetadata as any)?.description || '').toLowerCase();
+      if (desc.includes('investor') || desc.includes('venture capitalist') || desc.includes('vc') || desc.includes('funding') || desc.includes('partner at')) {
+        category = 'Investor';
+      } else if (desc.includes('founder') || desc.includes('ceo') || desc.includes('co-founder') || desc.includes('creator')) {
+        category = 'Founder';
+      } else if (desc.includes('marketer') || desc.includes('marketing') || desc.includes('growth')) {
+        category = 'Marketer';
+      } else if (desc.includes('writer') || desc.includes('ghostwriter') || desc.includes('copywriter')) {
+        category = 'Writer';
+      } else if (desc.includes('sales') || desc.includes('gtm') || desc.includes('sales leader')) {
+        category = 'GTM Leader';
+      }
+    }
+
     await prisma.monitoredCreator.update({
       where: { id: creatorId },
       data: {
         lastFetchedAt: new Date(),
         isActive: !isRestricted,
-        avgEngagementRate: isRestricted ? 0.0 : (avgEngagementRate || result.avgEngagementRate || 0.0),
+        avgEngagementRate,
+        category,
         ...(result.bio !== undefined && { bio: result.bio }),
         ...(result.location !== undefined && { 
           location: result.location,
-          countryCode: isRestricted ? null : deriveCountryCode(result.location),
+          countryCode: derivedCountry,
         }),
-        ...(result.rawMetadata !== undefined && { rawMetadata: result.rawMetadata }),
+        ...(result.rawMetadata !== undefined && { rawMetadata: result.rawMetadata as Prisma.InputJsonValue }),
         ...(result.headline !== undefined && { headline: result.headline }),
         ...(result.avatarUrl !== undefined && { avatarUrl: result.avatarUrl }),
         ...(result.followersCount !== undefined && { followersCount: result.followersCount }),
@@ -160,7 +203,7 @@ export const postIngestionWorker = new Worker<IngestionJobData>(
   'post-ingestion',
   processIngestionJob,
   {
-    connection: createDedicatedRedisConnection() as any,
+    connection: createDedicatedRedisConnection() as unknown as ConnectionOptions,
     concurrency: 1,
     limiter: {
       max: 10,
@@ -207,34 +250,144 @@ const _COUNTRY_NAME_TO_CODE = ((): Map<string, string> => {
  * Returns null when no confident match is found — callers should treat null as
  * "country unknown" and never guess.
  */
-function deriveCountryCode(location: string | null | undefined): string | null {
-  if (!location) return null;
-  const trimmed = location.trim();
+/**
+ * Extracts an ISO 3166-1 alpha-2 country code from a free-text location string
+ * returned by LinkedIn / Unipile (e.g. "San Francisco, CA, US", "London, United Kingdom",
+ * "Mumbai, Maharashtra, India", "fr.linkedin.com region").
+ *
+ * Strategy (in priority order):
+ *  1. Non-static external Geocoding API lookup (OSM Nominatim) - high reliability.
+ *  2. Bare 2-letter uppercase ISO code that appears as a standalone token.
+ *  3. Match display name against the Intl display-name map.
+ *  4. Heuristic fallback for common metropolitan areas.
+ *  5. Fallback to default locale from rawMetadata only if location is absent or doesn't resolve,
+ *     and if the resolved code is US, only allow if location indicates US or is empty.
+ *
+ * Returns null when no confident match is found — callers should treat null as
+ * "country unknown" and never guess.
+ */
+export async function deriveCountryCode(location: string | null | undefined, rawMetadata?: any): Promise<string | null> {
+  const loc = location ? location.trim() : '';
 
-  // Pass 1 — look for a bare ISO alpha-2 code token (e.g. the "US" in "Austin, TX, US")
-  // We require it to be a word boundary so "US" in "BUSINESS" does not match.
-  const bareCodeMatch = trimmed.match(/(?:^|[\s,/])([A-Z]{2})(?:[\s,/]|$)/);
-  if (bareCodeMatch) {
-    const candidate = bareCodeMatch[1];
-    // Confirm it is actually a known ISO code to avoid false positives like "TX"
-    if (_ISO_ALPHA2_CODES.includes(candidate)) {
-      return candidate;
+  // 1. Try Nominatim Geocoding API first
+  if (loc) {
+    try {
+      const cleanedLoc = loc
+        .replace(/Metropolitan Area/gi, '')
+        .replace(/Area/gi, '')
+        .replace(/Greater/gi, '')
+        .trim();
+
+      const response = await fetch(
+        `${GEOCONTEXT_API_BASE_URL}?q=${encodeURIComponent(cleanedLoc)}&format=json&addressdetails=1&limit=1`,
+        {
+          headers: {
+            'User-Agent': GEOCONTEXT_USER_AGENT
+          }
+        }
+      );
+
+      if (response.ok) {
+        const data = (await response.json()) as Array<{ address?: { country_code?: string } }>;
+        if (data && data.length > 0 && data[0].address?.country_code) {
+          return data[0].address.country_code.toUpperCase();
+        }
+      }
+    } catch (err) {
+      console.warn('[deriveCountryCode] Geocoding API call failed:', err);
     }
   }
 
-  // Pass 2 — match against Intl display names (longest match wins to prefer
-  // "United Arab Emirates" over a shorter "United" spurious hit)
-  const loc = trimmed.toLowerCase();
-  let bestCode: string | null = null;
-  let bestLen = 0;
-  for (const [name, code] of _COUNTRY_NAME_TO_CODE) {
-    if (loc.includes(name) && name.length > bestLen) {
-      bestLen = name.length;
-      bestCode = code;
+  // 2. Try static name mapping / patterns if Nominatim failed
+  if (loc) {
+    // Bare ISO alpha-2 code token (e.g. the "US" in "Austin, TX, US")
+    const bareCodeMatch = loc.match(/(?:^|[\s,/])([A-Z]{2})(?:[\s,/]|$)/);
+    if (bareCodeMatch) {
+      const candidate = bareCodeMatch[1];
+      if (_ISO_ALPHA2_CODES.includes(candidate)) {
+        return candidate;
+      }
+    }
+
+    // Match against Intl display names
+    const lowerLoc = loc.toLowerCase();
+    let bestCode: string | null = null;
+    let bestLen = 0;
+    for (const [name, code] of _COUNTRY_NAME_TO_CODE) {
+      if (lowerLoc.includes(name) && name.length > bestLen) {
+        bestLen = name.length;
+        bestCode = code;
+      }
+    }
+    if (bestCode) {
+      return bestCode;
+    }
+
+    // Heuristic fallbacks for common cities/states
+    if (US_CITIES_AND_STATES.some(keyword => lowerLoc.includes(keyword))) {
+      return 'US';
+    }
+    if (UK_CITIES.some(keyword => lowerLoc.includes(keyword))) {
+      return 'GB';
+    }
+    if (CA_CITIES.some(keyword => lowerLoc.includes(keyword))) {
+      return 'CA';
+    }
+    if (DE_CITIES.some(keyword => lowerLoc.includes(keyword))) {
+      return 'DE';
+    }
+    if (FR_CITIES.some(keyword => lowerLoc.includes(keyword))) {
+      return 'FR';
+    }
+    if (NL_CITIES.some(keyword => lowerLoc.includes(keyword))) {
+      return 'NL';
+    }
+    if (ES_CITIES.some(keyword => lowerLoc.includes(keyword))) {
+      return 'ES';
+    }
+    if (IE_CITIES.some(keyword => lowerLoc.includes(keyword))) {
+      return 'IE';
+    }
+    if (IN_CITIES.some(keyword => lowerLoc.includes(keyword))) {
+      return 'IN';
+    }
+    if (SG_CITIES.some(keyword => lowerLoc.includes(keyword))) {
+      return 'SG';
+    }
+    if (JP_CITIES.some(keyword => lowerLoc.includes(keyword))) {
+      return 'JP';
     }
   }
 
-  return bestCode;
+  // 3. Fall back to locale only if everything else failed
+  if (rawMetadata) {
+    const meta = rawMetadata as any;
+    const defaultLocale = meta.specifics?.default_locale || meta.default_locale;
+    if (typeof defaultLocale === 'string') {
+      const parts = defaultLocale.split(/[-_]/);
+      const parsedCode = parts[parts.length - 1]?.toUpperCase();
+      if (parsedCode && _ISO_ALPHA2_CODES.includes(parsedCode)) {
+        if (parsedCode === 'US') {
+          // Only allow US if location is empty/missing, or explicitly contains a US indicator
+          const lowerLoc = loc.toLowerCase();
+          const hasUSIndicator =
+            !loc ||
+            lowerLoc.includes('usa') ||
+            lowerLoc.includes('united states') ||
+            /(?:^|[\s,/])(us|usa)(?:[\s,/]|$)/i.test(loc) ||
+            US_CITIES_AND_STATES.some(keyword => lowerLoc.includes(keyword));
+
+          if (hasUSIndicator) {
+            return 'US';
+          }
+        } else {
+          return parsedCode;
+        }
+      }
+    }
+  }
+
+  return null;
 }
 
 

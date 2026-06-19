@@ -14,8 +14,8 @@ export const HEADLINE_FILTER_KEYWORDS = [
 ];
 
 
-export const WORKSPACE_ID   = 'demo-workspace';
-export const WORKSPACE_NAME = 'Demo Workspace';
+export const WORKSPACE_ID   = 'default-workspace';
+export const WORKSPACE_NAME = 'Default Workspace';
 
 // ---------------------------------------------------------------------------
 // ISO 3166-1 alpha-2 codes for all UN-recognised countries.
@@ -40,3 +40,26 @@ export const _ISO_ALPHA2_CODES: string[] = [
   'TT','TN','TR','TM','TC','TV','UG','UA','AE','GB','UM','US','UY','UZ','VU',
   'VE','VN','VG','VI','WF','EH','YE','ZM','ZW',
 ];
+
+// ---------------------------------------------------------------------------
+// Geocoding Configuration
+// ---------------------------------------------------------------------------
+export const GEOCONTEXT_API_BASE_URL = 'https://nominatim.openstreetmap.org/search';
+export const GEOCONTEXT_USER_AGENT = 'Reachvo/1.0 (support@reachvo.com)';
+
+export const US_CITIES_AND_STATES = [
+  'boston', 'new york', 'sf bay', 'san francisco', 'california', 'massachusetts',
+  'washington', 'seattle', 'chicago', 'austin', 'texas', 'los angeles', 'denver',
+  'atlanta', 'detroit', 'miami', 'florida', 'dallas', 'houston', 'phoenix', 'arizona'
+];
+
+export const UK_CITIES = ['london', 'manchester', 'birmingham', 'leeds', 'glasgow', 'uk', 'united kingdom'];
+export const CA_CITIES = ['toronto', 'vancouver', 'montreal', 'calgary', 'ottawa', 'canada'];
+export const DE_CITIES = ['berlin', 'munich', 'hamburg', 'frankfurt', 'stuttgart', 'dusseldorf', 'germany'];
+export const FR_CITIES = ['paris', 'lyon', 'marseille', 'toulouse', 'france'];
+export const NL_CITIES = ['amsterdam', 'rotterdam', 'utrecht', 'hague', 'netherlands'];
+export const ES_CITIES = ['madrid', 'barcelona', 'valencia', 'spain'];
+export const IE_CITIES = ['dublin', 'cork', 'ireland'];
+export const IN_CITIES = ['mumbai', 'delhi', 'bengaluru', 'bangalore', 'hyderabad', 'pune', 'chennai', 'noida', 'gurgaon', 'india'];
+export const SG_CITIES = ['singapore'];
+export const JP_CITIES = ['tokyo', 'osaka', 'kyoto', 'yokohama', 'japan'];

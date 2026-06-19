@@ -1,9 +1,9 @@
-import { Worker, Job } from 'bullmq';
+import { Worker, Job, ConnectionOptions } from 'bullmq';
 import { createDedicatedRedisConnection } from '@/lib/queue/redis';
 import { prisma } from '@/lib/prisma';
 import { callFastAPI } from '@/lib/internal-api/client';
-import { creatorEnrichmentQueue } from '@/lib/queue/queues';
 import { HEADLINE_FILTER_KEYWORDS } from '@/lib/constants';
+import { extractCandidatesFromPost } from '@/backend/workers/lib/candidate-extraction';
 
 interface ScoringJobData {
   workspaceId: string;
@@ -70,52 +70,27 @@ export const postScoringWorker = new Worker<ScoringJobData>(
           },
         });
 
-        // Trigger candidate discovery for high-scoring posts (outlierScore >= 5.0)
+        // Surface candidates from viral posts via the shared extraction helper.
+        // The helper calls the Unipile interactions API and enqueues enrichment
+        // jobs for qualifying commenters / reposters.
         if (scored.outlier_score >= 5.0) {
           try {
-            const interactions = await callFastAPI<
-              Array<{
-                linkedin_url: string;
-                author_name: string;
-                headline?: string;
-                avatar_url?: string;
-                likes: number;
-                interaction_type: 'comment' | 'repost';
-              }>
-            >('/internal/posts/interactions', {
-              platform_post_id: updatedPost.platformPostId,
+            await extractCandidatesFromPost({
+              workspaceId,
+              platformPostId: updatedPost.platformPostId,
+              monitoredCreatorId: updatedPost.monitoredCreatorId,
+              outlierScore: scored.outlier_score,
             });
 
-            for (const interaction of interactions) {
-              const headlineText = (interaction.headline || '').toLowerCase();
-              const matchesKeyword = HEADLINE_FILTER_KEYWORDS.some((keyword) =>
-                headlineText.includes(keyword)
-              );
-
-              const matchesLikes =
-                interaction.interaction_type !== 'comment' ||
-                interaction.likes >= 1;
-
-              if (matchesKeyword && matchesLikes) {
-                await creatorEnrichmentQueue.add('enrich-creator', {
-                  workspaceId,
-                  linkedinUrl: interaction.linkedin_url,
-                  name: interaction.author_name,
-                  headline: interaction.headline,
-                  avatarUrl: interaction.avatar_url,
-                  discoveredFromCreatorId: creatorId,
-                  discoveryReason:
-                    interaction.interaction_type === 'comment'
-                      ? 'frequent_commenter'
-                      : 'reposted_viral',
-                  commentLikes: interaction.likes,
-                  outlierScore: scored.outlier_score,
-                });
-              }
-            }
+            // Mark this post so the background cron does not re-process it
+            await prisma.creatorPost.update({
+              where: { id: updatedPost.id, workspaceId },
+              data: { candidateProcessed: true },
+            });
           } catch (err) {
             console.error(
-              `Failed to extract candidates for post ${updatedPost.id}:`,
+              '[post-scoring] Failed to extract candidates for post:',
+              updatedPost.id,
               err
             );
           }
@@ -129,7 +104,7 @@ export const postScoringWorker = new Worker<ScoringJobData>(
     }
   },
   {
-    connection: createDedicatedRedisConnection() as any,
+    connection: createDedicatedRedisConnection() as unknown as ConnectionOptions,
     concurrency: 5,
   }
 );

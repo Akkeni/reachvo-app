@@ -82,6 +82,9 @@ describe('Creator Enrichment Worker', () => {
       avg_engagement_rate: 0.02,
       name: 'Alice Underlimit',
     });
+    (prisma.creatorCandidate.create as Mock).mockResolvedValue({
+      id: 'rejected-1',
+    });
 
     const jobMock = {
       id: 'job-2',
@@ -95,8 +98,12 @@ describe('Creator Enrichment Worker', () => {
     };
 
     const result = await processCreatorEnrichmentJob(jobMock as unknown as Job<CreatorEnrichmentJobData>);
-    expect(result).toEqual({ status: 'filtered_out', reason: 'followers_count_too_low_4500' });
-    expect(prisma.creatorCandidate.create).not.toHaveBeenCalled();
+    expect(result).toEqual({
+      status: 'filtered_out',
+      id: 'rejected-1',
+      reason: 'followers_count_too_low_4500',
+    });
+    expect(prisma.creatorCandidate.create).toHaveBeenCalled();
   });
 
   it('creates candidate on satisfying followers and engagement criteria', async () => {

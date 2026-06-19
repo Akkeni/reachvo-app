@@ -28,6 +28,8 @@ model Workspace {
   aiAuditLogs        AiAuditLog[]
   hookGenerations    HookGeneration[]
   hookAnalytics      HookAnalytics?
+  trackedCompetitors TrackedCompetitor[]
+  competitorPosts    CompetitorPost[]
 }
 
 // ---------------------------------------------------------------------------
@@ -109,6 +111,11 @@ model CreatorPost {
   engagementRate  Float @default(0.0)         // engagementScore / max(followers, 1)
   outlierScore  Float @default(0.0)           // Set by Python AI service; 0.0 = unscored
 
+  // Tracks whether the candidate-discovery cron has already mined this post's
+  // interactions. Once true, the Unipile interactions API will NOT be called
+  // again for this post — preventing redundant API usage.
+  candidateProcessed Boolean @default(false)
+
   postedAt DateTime // The actual date the creator published the post on LinkedIn
 
   workspace        Workspace         @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
@@ -117,9 +124,10 @@ model CreatorPost {
   @@index([workspaceId])
   @@index([monitoredCreatorId])
   @@index([postedAt])
-  @@index([outlierScore])                     // Fast queries to surface top-scoring posts
-  @@index([workspaceId, postedAt])            // Composite: efficient tenant time-range queries
-  @@index([workspaceId, outlierScore])        // Composite: efficient tenant outlier queries
+  @@index([outlierScore])                                    // Fast queries to surface top-scoring posts
+  @@index([workspaceId, postedAt])                           // Composite: efficient tenant time-range queries
+  @@index([workspaceId, outlierScore])                       // Composite: efficient tenant outlier queries
+  @@index([workspaceId, outlierScore, candidateProcessed])   // Composite: cron candidate-discovery query
 }
 
 // ---------------------------------------------------------------------------
@@ -271,3 +279,68 @@ model HookAnalytics {
 
   @@index([workspaceId])
 }
+
+// ---------------------------------------------------------------------------
+// TrackedCompetitor — Competitor profiles tracked per workspace.
+// ---------------------------------------------------------------------------
+model TrackedCompetitor {
+  id                String   @id @default(cuid())
+  workspaceId       String
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  linkedinUrl       String
+  linkedinId        String?
+  name              String
+  headline          String?
+  bio               String?
+  avatarUrl         String?
+  followersCount    Int      @default(0)
+  avgEngagementRate Float    @default(0.0)
+  isActive          Boolean  @default(true)
+  lastFetchedAt     DateTime?
+
+  workspace       Workspace        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  competitorPosts CompetitorPost[]
+
+  @@unique([workspaceId, linkedinUrl])
+  @@index([workspaceId])
+  @@index([isActive])
+}
+
+// ---------------------------------------------------------------------------
+// CompetitorPost — stores ingested and scored competitor posts.
+// ---------------------------------------------------------------------------
+model CompetitorPost {
+  id                  String   @id @default(cuid())
+  workspaceId         String
+  trackedCompetitorId String?
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  platformPostId String   @unique
+  author         String
+  postText       String   @db.Text
+  postUrl        String?
+
+  likes           Int   @default(0)
+  comments        Int   @default(0)
+  reposts         Int   @default(0)
+  followers       Int   @default(0)
+  engagementScore Float @default(0.0)
+  engagementRate  Float @default(0.0)
+  outlierScore    Float @default(0.0)
+
+  postedAt DateTime
+
+  workspace         Workspace          @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  trackedCompetitor TrackedCompetitor? @relation(fields: [trackedCompetitorId], references: [id], onDelete: SetNull)
+
+  @@index([workspaceId])
+  @@index([trackedCompetitorId])
+  @@index([postedAt])
+  @@index([outlierScore])
+  @@index([workspaceId, postedAt])
+  @@index([workspaceId, outlierScore])
+}
+

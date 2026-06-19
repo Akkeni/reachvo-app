@@ -1,20 +1,42 @@
 import { cronDispatcherQueue } from './queues';
 
 export async function setupSchedules() {
-  console.log("Setting up scheduled jobs...");
-  
-  // Enqueue the cron dispatcher to run every 24 hours (86,400,000 ms)
-  // This worker will find active creators and push them into the ingestion queue
+  console.log('Setting up scheduled jobs...');
+
+  // Clean up all existing repeatable jobs first to avoid duplicate schedules from old cron patterns
+  const repeatableJobs = await cronDispatcherQueue.getRepeatableJobs();
+  for (const job of repeatableJobs) {
+    await cronDispatcherQueue.removeRepeatableByKey(job.key);
+  }
+  console.log(`Cleared ${repeatableJobs.length} old repeatable jobs.`);
+
+  // ── Daily: refresh posts for all active monitored creators ─────────────────
   await cronDispatcherQueue.add(
     'dispatch-daily-ingestion',
     {},
     {
       repeat: {
-        pattern: '0 0 * * *', // Run exactly at midnight every day (cron syntax)
+        pattern: '0 0 * * *', // Every day at midnight UTC
       },
-      jobId: 'daily-ingestion-dispatcher', // Prevent duplicate repeatable jobs
+      jobId: 'daily-ingestion-dispatcher', // Stable ID prevents duplicate repeatable jobs
     }
   );
+  console.log("Scheduled: 'dispatch-daily-ingestion' (Every 24 hours @ midnight UTC)");
 
-  console.log("Scheduled: 'dispatch-daily-ingestion' (Every 24 hours)");
+  // ── Periodic: mine viral post interactions → populate CreatorCandidate ─────
+  // Default: every 30 minutes. Override via CANDIDATE_DISCOVERY_CRON env var
+  // (standard 5-field cron syntax, e.g. "*/10 * * * *" for every 10 minutes).
+  const candidateCronPattern = process.env.CANDIDATE_DISCOVERY_CRON ?? '*/30 * * * *';
+  await cronDispatcherQueue.add(
+    'dispatch-candidate-discovery',
+    {},
+    {
+      repeat: {
+        pattern: candidateCronPattern,
+      },
+      jobId: 'candidate-discovery-dispatcher', // Stable ID prevents duplicate repeatable jobs
+    }
+  );
+  console.log(`Scheduled: 'dispatch-candidate-discovery' (Pattern: "${candidateCronPattern}")`);
 }
+

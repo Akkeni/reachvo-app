@@ -53,7 +53,7 @@ export interface IngestCreatorPostsResponse {
   avgEngagementRate?: number;
   bio?: string;
   location?: string;
-  rawMetadata?: any;
+  rawMetadata?: unknown;
   headline?: string;
   avatarUrl?: string;
   followersCount?: number;
@@ -108,5 +108,5 @@ export interface CreatorEnrichResponse {
   avg_engagement_rate: number;
   bio?: string;
   location?: string;
-  raw_metadata?: any;
+  raw_metadata?: unknown;
 }

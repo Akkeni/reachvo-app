@@ -6,7 +6,7 @@ import { Prisma } from '@prisma/client';
 import { sanitizeLogErrorMessage } from '@/lib/utils/sanitizer';
 
 export interface ViralFinderApiResponse {
-  posts: any[];
+  posts: Record<string, unknown>[];
   creator_avg_rate: number;
   llm_meta: {
     provider: string;
@@ -44,7 +44,7 @@ export class ViralFinderService {
       await ViralFinderModel.upsertCachedResult({
         workspaceId,
         linkedinUrl,
-        resultPayload: response as any,
+        resultPayload: response as unknown as Prisma.InputJsonObject,
         expiresAt,
       });
 

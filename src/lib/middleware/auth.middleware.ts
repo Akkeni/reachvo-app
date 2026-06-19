@@ -1,12 +1,12 @@
 import { NextResponse } from 'next/server';
 import { WORKSPACE_ID } from '@/lib/constants'
-export interface AuthenticatedRequestContext<T = any> {
+export interface AuthenticatedRequestContext<T = Record<string, string>> {
   workspaceId: string;
   userId: string;
   params: T;
 }
 
-export type AuthenticatedRouteHandler<T = any> = (
+export type AuthenticatedRouteHandler<T = Record<string, string>> = (
   request: Request,
   context: AuthenticatedRequestContext<T>
 ) => Promise<NextResponse> | NextResponse;
@@ -14,7 +14,7 @@ export type AuthenticatedRouteHandler<T = any> = (
 /**
  * Middleware wrapper to enforce authentication and inject workspaceId/userId context.
  */
-export function withAuth<T = any>(handler: AuthenticatedRouteHandler<T>) {
+export function withAuth<T = Record<string, string>>(handler: AuthenticatedRouteHandler<T>) {
   return async (request: Request, context?: { params?: Promise<T> | T }) => {
     // TODO: Re-enable token validation after testing
     // Validate API token if configured in environment
@@ -34,7 +34,7 @@ export function withAuth<T = any>(handler: AuthenticatedRouteHandler<T>) {
     if (process.env.NODE_ENV !== 'production') {
       // In local dev, allow falling back to mocks
       workspaceId = workspaceId || WORKSPACE_ID;
-      userId = userId || 'demo-user';
+      userId = userId || 'default-user';
     }
 
     if (!workspaceId || !userId) {
@@ -52,7 +52,7 @@ export function withAuth<T = any>(handler: AuthenticatedRouteHandler<T>) {
 /**
  * Middleware wrapper to restrict access to a specific role.
  */
-export function withRole<T = any>(role: string, handler: AuthenticatedRouteHandler<T>) {
+export function withRole<T = Record<string, string>>(role: string, handler: AuthenticatedRouteHandler<T>) {
   return withAuth<T>(async (request, context) => {
     // Resolve user role
     const userRole = request.headers.get('x-user-role') || 'admin';

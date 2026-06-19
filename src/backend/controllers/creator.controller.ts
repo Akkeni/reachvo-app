@@ -94,7 +94,12 @@ export class CreatorController {
       } else if ('csv' in parsed) {
         creatorsList = parseAndNormalizeCSV(parsed.csv);
       } else if ('filePath' in parsed) {
-        const resolvedPath = path.resolve(parsed.filePath);
+        // Sanitize and validate the path to prevent directory traversal
+        if (parsed.filePath.includes('..')) {
+          throw new Error('Access denied: Path traversal detected.');
+        }
+        const cleanPath = path.normalize(parsed.filePath).replace(/^(\.\.[\/\\])+/, '');
+        const resolvedPath = path.resolve(process.cwd(), cleanPath);
         const workspacePath = path.resolve(process.cwd());
         if (!resolvedPath.toLowerCase().startsWith(workspacePath.toLowerCase())) {
           throw new Error('Access denied: File path must be within the project workspace.');
