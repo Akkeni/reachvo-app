@@ -31,6 +31,22 @@ model Workspace {
   trackedCompetitors TrackedCompetitor[]
   competitorPosts    CompetitorPost[]
   authAuditLogs      AuthAuditLog[]
+  emailAccounts      UserEmailAccount[]
+  linkedInAccounts   UserLinkedInAccount[]
+
+  // Drip campaign, warmup, and contact relationships
+  contacts           Contact[]
+  campaigns          Campaign[]
+  campaignFolders    CampaignFolder[]
+  campaignSchedules  CampaignSchedule[]
+  campaignTags       CampaignTag[]
+  campaignTagMappings CampaignTagMapping[]
+  campaignContacts   CampaignContact[]
+  campaignContactProgress CampaignContactProgress[]
+  campaignAuditLogs  CampaignAuditLog[]
+  warmupAccounts     WarmupAccount[]
+  warmupThreads      WarmupThread[]
+  warmupDailyLogs    WarmupDailyLog[]
 }
 
 // ---------------------------------------------------------------------------
@@ -46,6 +62,16 @@ model User {
   role  String @default("member") // member | admin — for future RBAC enforcement
 
   workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  emailAccounts      UserEmailAccount[]
+  linkedInAccounts   UserLinkedInAccount[]
+
+  // Drip campaign, warmup, and contact relationships
+  contacts           Contact[]
+  campaigns          Campaign[]
+  campaignFolders    CampaignFolder[]
+  campaignSchedules  CampaignSchedule[]
+  campaignTags       CampaignTag[]
+  warmupAccounts     WarmupAccount[]
 
   @@index([workspaceId])
 }
@@ -367,5 +393,534 @@ model AuthAuditLog {
   @@index([createdAt])
   @@index([workspaceId, createdAt(sort: Desc)])
 }
+
+// ---------------------------------------------------------------------------
+// Email Accounts Setup
+// ---------------------------------------------------------------------------
+model UserEmailAccount {
+  id                  String    @id @default(cuid())
+  workspaceId         String
+  userId              String
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  email               String?
+  displayName         String?
+  profilePic          String?   @db.Text
+  provider            String    // "gmail" | "outlook" | "smtp_imap"
+  
+  // OAuth fields (for gmail/outlook)
+  accessToken         String?   @db.Text
+  refreshToken        String?   @db.Text
+  expiresAt           DateTime?
+
+  // SMTP/IMAP fields
+  smtpHost            String?
+  smtpPort            Int?
+  smtpSsl             Boolean   @default(false)
+  smtpLogin           String?
+  smtpPassword        String?   @db.Text // Encrypted
+
+  imapHost            String?
+  imapPort            Int?
+  imapSsl             Boolean   @default(false)
+  imapLogin           String?
+  imapPassword        String?   @db.Text // Encrypted
+
+  senderName          String?
+  
+  // Envelope encryption key ID tracking
+  encryptionKeyId     String
+
+  // Limits and Throttling (aligned with skoopdb)
+  dailyLimit          Int       @default(50)
+  lastSentAt          DateTime?
+  lastBounceCheckAt   DateTime?
+
+  isActive            Boolean   @default(true)
+  isDefault           Boolean   @default(false)
+  isWarmup            Boolean   @default(false)
+  autoWarmup          Boolean   @default(false)
+  warmupPausedUntil   DateTime?
+  warmupStartedAt     DateTime?
+  healthScore         Int       @default(0)
+  healthStatus        String    @default("healthy") // healthy | warning | restricted
+  reputationDegraded  Boolean   @default(false)
+  lastWarningAt       DateTime?
+  extraConfig         Json?
+  status              String    @default("connected")
+  lastVerifiedAt      DateTime?
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  // Warmup Account relation
+  warmupAccount       WarmupAccount?
+
+  @@unique([workspaceId, email])
+  @@index([workspaceId])
+  @@index([isActive])
+}
+
+// ---------------------------------------------------------------------------
+// LinkedIn Accounts Setup
+// ---------------------------------------------------------------------------
+model UserLinkedInAccount {
+  id                  String    @id @default(cuid())
+  workspaceId         String
+  userId              String
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  linkedinEmail       String?
+  linkedinId          String?   // Profile URN
+  fullName            String?
+  profilePictureUrl   String?   @db.Text
+  liAt                String    @db.Text // Encrypted
+  jsessionid          String    @db.VarChar(255)
+  userAgent           String?   @db.Text
+  unipileAccountId    String?   @unique
+  proxyUrl            String?
+  status              String    @default("connected") // connected | disconnected | expired
+  isWarmup            Boolean   @default(false)
+  warmupStartedAt     DateTime?
+  healthScore         Int       @default(100)
+  healthStatus        String    @default("healthy") // healthy | warning | restricted
+  lastWarningAt       DateTime?
+  lastVerifiedAt      DateTime?
+
+  // LinkedIn Limits (fully matching skoopdb thresholds)
+  maxVisitsPer24h             Int @default(30)
+  maxPostRetrievalsPer24h     Int @default(20)
+  maxPostCommentsPer24h       Int @default(10)
+  maxFollowsPer24h            Int @default(20)
+  maxNetworkChecksPer24h      Int @default(30)
+  inviteRampUpPerDay          Int @default(5)
+  maxInvitesPer24h            Int @default(20)
+  maxWithdrawalsPer24h        Int @default(30)
+  maxLikesPer24h              Int @default(30)
+  maxEndorsementsPer24h       Int @default(20)
+  maxMessagesPer24h           Int @default(30)
+  
+  liA                         String?   @db.Text // Encrypted
+  accountType                 String    @default("basic") // basic | premium | sales_navigator
+  maxInmailsPer24h            Int @default(0)
+  maxSalesNavMessagesPer24h   Int @default(0)
+
+  // Envelope encryption key ID tracking
+  encryptionKeyId             String
+
+  lastSentAt                  DateTime?
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, unipileAccountId])
+  @@index([workspaceId])
+}
+
+// ---------------------------------------------------------------------------
+// Contact — Workspace prospects/leads (GDPR-compliant, soft-delete, encrypted properties)
+// ---------------------------------------------------------------------------
+model Contact {
+  id                        String    @id @default(cuid())
+  workspaceId               String
+  userId                    String
+  createdAt                 DateTime  @default(now())
+  updatedAt                 DateTime  @updatedAt
+  deletedAt                 DateTime?
+
+  firstName                 String
+  lastName                  String?
+  linkedinUrl               String?
+  headline                  String?
+  workEmail                 String?
+  enrichedEmail             String?
+  homeEmail                 String?
+  primaryPhoneNumber        String?
+  company                   String?
+  title                     String?
+  location                  String?
+  interaction               String?   @db.Text
+  status                    Json?     // Contact statuses (e.g. tag sequences, states)
+  customData                Json?     // Arbitrary user custom fields
+  avatarUrl                 String?   @db.Text
+  gmailCustomData           Json?     // Synchronization flags and settings
+  isImported                Boolean   @default(false)
+  unipileProviderId         String?
+  unipileChatId             String?
+  linkedinConnectionStatus  String    @default("not_connected")
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  campaignContacts CampaignContact[]
+
+  @@index([workspaceId])
+  @@index([userId])
+  @@index([linkedinUrl])
+  @@index([workEmail])
+}
+
+// ---------------------------------------------------------------------------
+// Campaign — Outreach drips (multi-channel: Email / LinkedIn)
+// ---------------------------------------------------------------------------
+model Campaign {
+  id            String    @id @default(cuid())
+  workspaceId   String
+  userId        String
+  folderId      String?
+  scheduleId    String?
+  name          String
+  status        String    @default("draft") // "draft" | "active" | "paused" | "completed"
+  channelType   String    @default("email") // "email" | "linkedin" | "multi"
+  isFavorite    Boolean   @default(false)
+  scheduledAt   DateTime?
+  timezone      String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  deletedAt     DateTime?
+  archiveReason String?
+  sendInterval  Int       @default(5)
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  folder    CampaignFolder? @relation(fields: [folderId], references: [id], onDelete: SetNull)
+  schedule  CampaignSchedule? @relation(fields: [scheduleId], references: [id], onDelete: SetNull)
+
+  steps            CampaignStep[]
+  campaignContacts CampaignContact[]
+  tagMappings      CampaignTagMapping[]
+
+  @@index([workspaceId])
+  @@index([userId])
+  @@index([folderId])
+  @@index([scheduleId])
+}
+
+// ---------------------------------------------------------------------------
+// CampaignFolder — Custom user campaign organization folders
+// ---------------------------------------------------------------------------
+model CampaignFolder {
+  id          String   @id @default(cuid())
+  workspaceId String
+  userId      String
+  name        String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  campaigns Campaign[]
+
+  @@index([workspaceId])
+  @@index([userId])
+}
+
+// ---------------------------------------------------------------------------
+// CampaignSchedule — Workspace custom drip timing boundaries
+// ---------------------------------------------------------------------------
+model CampaignSchedule {
+  id           String   @id @default(cuid())
+  workspaceId  String
+  userId       String
+  name         String
+  timezone     String   @default("UTC")
+  workingDays  Int[]    // e.g. [1, 2, 3, 4, 5] (Monday to Friday)
+  startTime    String   @default("09:00:00") // String representation of Time (HH:mm:ss)
+  endTime      String   @default("17:00:00") // String representation of Time (HH:mm:ss)
+  sendInterval Int      @default(20)
+  isDefault    Boolean  @default(false)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  campaigns Campaign[]
+
+  @@index([workspaceId])
+  @@index([userId])
+}
+
+// ---------------------------------------------------------------------------
+// CampaignStepType — System seeded static outreach types
+// ---------------------------------------------------------------------------
+model CampaignStepType {
+  id           String   @id @default(cuid())
+  typeName     String   @unique // e.g. "email", "linkedin_dm", "wait"
+  displayName  String
+  category     String
+  description  String?
+  fieldsSchema Json?
+  createdAt    DateTime @default(now())
+
+  steps CampaignStep[]
+}
+
+// ---------------------------------------------------------------------------
+// CampaignStep — Modular components of an outreach workflow
+// ---------------------------------------------------------------------------
+model CampaignStep {
+  id            String   @id @default(cuid())
+  campaignId    String
+  stepTypeId    String
+  stepOrder     Int
+  delayTime     Int      @default(0)
+  delayUnit     String   @default("days") // "minutes" | "hours" | "days"
+  configData    Json?    // Holds dynamic template body, subject, etc.
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  parentStepId  String?
+  branch        String   @default("main") // "main" | "yes" | "no"
+
+  campaign Campaign          @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  stepType CampaignStepType  @relation(fields: [stepTypeId], references: [id], onDelete: Restrict)
+  parent   CampaignStep?     @relation("StepBranching", fields: [parentStepId], references: [id], onDelete: SetNull)
+  children CampaignStep[]    @relation("StepBranching")
+
+  progressRecords CampaignContactProgress[]
+
+  @@index([campaignId])
+  @@index([stepTypeId])
+  @@index([parentStepId])
+}
+
+// ---------------------------------------------------------------------------
+// CampaignContact — Contacts mapped into specific outreach pipelines
+// ---------------------------------------------------------------------------
+model CampaignContact {
+  id          String   @id @default(cuid())
+  workspaceId String
+  campaignId  String
+  contactId   String
+  status      String   @default("active") // "active" | "completed" | "bounced" | "unsubscribed" | "paused"
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  campaign  Campaign  @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  contact   Contact   @relation(fields: [contactId], references: [id], onDelete: Cascade)
+
+  progressRecords CampaignContactProgress[]
+
+  @@index([workspaceId])
+  @@index([campaignId])
+  @@index([contactId])
+}
+
+// ---------------------------------------------------------------------------
+// CampaignContactProgress — Granular outreach state reporting & event hooks
+// ---------------------------------------------------------------------------
+model CampaignContactProgress {
+  id                  String    @id @default(cuid())
+  workspaceId         String
+  campaignContactId   String
+  campaignStepId      String
+  status              String    @default("pending") // "pending" | "scheduled" | "executed" | "failed" | "skipped" | "waiting_manual"
+  scheduledAt         DateTime?
+  executedAt          DateTime?
+  openedAt            DateTime?
+  openCount           Int       @default(0)
+  clickedAt           DateTime?
+  clickCount          Int       @default(0)
+  repliedAt           DateTime?
+  bouncedAt           DateTime?
+  bounceType          String?   // "hard" | "soft"
+  unsubscribedAt      DateTime?
+  errorLog            String?   @db.Text
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+  callStatus          String?
+  callNotes           String?   @db.Text
+  messageId           String?
+  threadId            String?
+  retryCount          Int       @default(0)
+
+  workspace       Workspace       @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  campaignContact CampaignContact @relation(fields: [campaignContactId], references: [id], onDelete: Cascade)
+  campaignStep    CampaignStep    @relation(fields: [campaignStepId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId])
+  @@index([campaignContactId])
+  @@index([campaignStepId])
+  @@index([messageId])
+  @@index([threadId])
+}
+
+// ---------------------------------------------------------------------------
+// CampaignTag — Metadata descriptors for workspace campaign organization
+// ---------------------------------------------------------------------------
+model CampaignTag {
+  id          String   @id @default(cuid())
+  workspaceId String
+  userId      String
+  name        String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  tagMappings CampaignTagMapping[]
+
+  @@index([workspaceId])
+  @@index([userId])
+}
+
+// ---------------------------------------------------------------------------
+// CampaignTagMapping — Join model mapping multiple CampaignTags to Campaigns
+// ---------------------------------------------------------------------------
+model CampaignTagMapping {
+  id          String @id @default(cuid())
+  workspaceId String
+  campaignId  String
+  tagId       String
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  campaign  Campaign  @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  tag       CampaignTag @relation(fields: [tagId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId])
+  @@index([campaignId])
+  @@index([tagId])
+}
+
+// ---------------------------------------------------------------------------
+// WarmupAccount — Automated email deliverability warmup config
+// ---------------------------------------------------------------------------
+model WarmupAccount {
+  id                    String    @id @default(cuid())
+  workspaceId           String
+  userId                String
+  userEmailAccountId    String?   @unique
+  email                 String
+  displayName           String?
+  isInternalSeed        Boolean   @default(false)
+  mailgunDomain         String?
+  mailgunApiKeyEncrypted String?  @db.Text
+  warmupEnabled         Boolean   @default(false)
+  warmupStage           Int       @default(1)
+  initialTarget         Int       @default(2)
+  maxDailyLimit         Int       @default(40)
+  rampUpIncrement       Int       @default(2)
+  warmupStartedAt       DateTime?
+  warmupPausedUntil     DateTime?
+  lastActivityAt        DateTime?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+  deletedAt             DateTime?
+  deletedReason         String?
+
+  encryptionKeyId       String    // Envelope key identifier
+
+  workspace Workspace        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  emailAccount UserEmailAccount? @relation(fields: [userEmailAccountId], references: [id], onDelete: SetNull)
+
+  initiatedThreads WarmupThread[] @relation("InitiatorAccount")
+  respondedThreads WarmupThread[] @relation("ResponderAccount")
+  sentLogs         WarmupDailyLog[] @relation("SenderAccount")
+  receivedLogs     WarmupDailyLog[] @relation("RecipientAccount")
+
+  @@index([workspaceId])
+  @@index([userId])
+  @@index([isInternalSeed])
+  @@index([warmupEnabled])
+}
+
+// ---------------------------------------------------------------------------
+// WarmupThread — Logical flow representing a warmup exchange
+// ---------------------------------------------------------------------------
+model WarmupThread {
+  id                 String   @id @default(cuid())
+  workspaceId        String
+  trackingId         String   @unique // UUID logic
+  initiatorAccountId String
+  responderAccountId String
+  status             String   @default("active") // "active" | "ended"
+  replyCount         Int      @default(0)
+  maxReplies         Int      @default(3)
+  lastMessageAt      DateTime?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  workspace        Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  initiatorAccount WarmupAccount @relation("InitiatorAccount", fields: [initiatorAccountId], references: [id], onDelete: Cascade)
+  responderAccount WarmupAccount @relation("ResponderAccount", fields: [responderAccountId], references: [id], onDelete: Cascade)
+
+  dailyLogs WarmupDailyLog[]
+
+  @@index([workspaceId])
+  @@index([initiatorAccountId])
+  @@index([responderAccountId])
+  @@index([status])
+}
+
+// ---------------------------------------------------------------------------
+// WarmupDailyLog — Performance metrics for warmup deliverability
+// ---------------------------------------------------------------------------
+model WarmupDailyLog {
+  id                  String   @id @default(cuid())
+  workspaceId         String
+  senderAccountId     String
+  recipientAccountId  String
+  warmupThreadId      String?
+  mailgunMessageId    String?
+  status              String   @default("sent") // "sent" | "delivered" | "failed"
+  isSpam              Boolean  @default(false)
+  sentAt              DateTime
+  repliedAt           DateTime?
+  openedAt            DateTime?
+  logDate             DateTime // Represents just the Date portion (YYYY-MM-DD equivalent)
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+  landingCategory     String?  // e.g. "inbox" | "promotions" | "spam"
+
+  workspace        Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  senderAccount    WarmupAccount @relation("SenderAccount", fields: [senderAccountId], references: [id], onDelete: Cascade)
+  recipientAccount WarmupAccount @relation("RecipientAccount", fields: [recipientAccountId], references: [id], onDelete: Cascade)
+  thread           WarmupThread? @relation(fields: [warmupThreadId], references: [id], onDelete: SetNull)
+
+  @@index([workspaceId])
+  @@index([senderAccountId])
+  @@index([recipientAccountId])
+  @@index([warmupThreadId])
+  @@index([mailgunMessageId])
+  @@index([status])
+}
+
+// ---------------------------------------------------------------------------
+// CampaignAuditLog — Immutable records of campaign-related mutations
+// ---------------------------------------------------------------------------
+model CampaignAuditLog {
+  id            String   @id @default(cuid())
+  workspaceId   String
+  createdAt     DateTime @default(now())
+  userId        String?
+  event         String   // e.g. "campaign_created", "recipient_bounced"
+  status        String   // "success" | "error"
+  payload       Json?    // Optional state representation context
+  errorMessage  String?  @db.Text
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId])
+  @@index([createdAt])
+}
+
+// ---------------------------------------------------------------------------
+// LinkedInSeederAccount — System-wide LinkedIn accounts used for background seeding/scraping
+// ---------------------------------------------------------------------------
+model LinkedInSeederAccount {
+  id               String    @id @default(cuid())
+  unipileAccountId String    @unique
+  name             String?
+  isActive         Boolean   @default(true)
+  lastUsedAt       DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+}
+
+
 
 

@@ -6,6 +6,10 @@ import { CreatorModel } from '@/backend/models/creator.model';
 import { extractCandidatesFromPost } from '@/backend/workers/lib/candidate-extraction';
 import { sanitizeLogErrorMessage } from '@/lib/utils/sanitizer';
 import { getWorkerLogger } from '@/lib/utils/worker-logger';
+import { UnipileService } from '@/backend/services/unipile.service';
+import { CampaignExecutionService } from '@/backend/services/campaign-execution.service';
+import { EmailWarmupService } from '@/backend/services/email-warmup.service';
+import { BounceDetectionService } from '@/backend/services/bounce-detection.service';
 
 const log = getWorkerLogger('cron-dispatcher');
 
@@ -29,6 +33,28 @@ export const processCronDispatcherJob = async (job: Job) => {
   if (job.name === 'dispatch-candidate-discovery') {
     return runCandidateDiscoveryAndPromotion(job);
   }
+
+  if (job.name === 'dispatch-campaign-processing') {
+    const service = new CampaignExecutionService();
+    await service.processAll();
+    return { success: true };
+  }
+
+  if (job.name === 'dispatch-linkedin-health-sync') {
+    await UnipileService.syncAccountStatuses();
+    return { success: true };
+  }
+
+  if (job.name === 'dispatch-email-warmup') {
+    await EmailWarmupService.scheduleHourlyWarmupJobs();
+    return { success: true };
+  }
+
+  if (job.name === 'dispatch-email-health-sync') {
+    await BounceDetectionService.detectBounces();
+    return { success: true };
+  }
+
 
   // ── Default branch: daily ingestion dispatch ────────────────────────────────
   log.info('Daily ingestion dispatch started', { jobId: job.id });

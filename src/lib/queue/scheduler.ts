@@ -41,4 +41,32 @@ export async function setupSchedules() {
     }
   );
   log.info(`Scheduled: 'dispatch-candidate-discovery' (Pattern: "${candidateCronPattern}")`);
+
+  // ── Periodic: execute campaign steps (Default: every 5 minutes) ─────────────
+  const campaignCronPattern = process.env.CAMPAIGN_PROCESSING_CRON ?? '*/5 * * * *';
+  await cronDispatcherQueue.add(
+    'dispatch-campaign-processing',
+    {},
+    {
+      repeat: {
+        pattern: campaignCronPattern,
+      },
+      jobId: 'campaign-processing-dispatcher',
+    }
+  );
+  log.info(`Scheduled: 'dispatch-campaign-processing' (Pattern: "${campaignCronPattern}")`);
+
+  // ── Periodic: sync LinkedIn accounts health status (Default: every 1 hour) ───
+  const healthCronPattern = process.env.LINKEDIN_HEALTH_SYNC_CRON ?? '0 * * * *';
+  await cronDispatcherQueue.add(
+    'dispatch-linkedin-health-sync',
+    {},
+    {
+      repeat: {
+        pattern: healthCronPattern,
+      },
+      jobId: 'linkedin-health-sync-dispatcher',
+    }
+  );
+  log.info(`Scheduled: 'dispatch-linkedin-health-sync' (Pattern: "${healthCronPattern}")`);
 }

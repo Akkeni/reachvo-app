@@ -13,6 +13,11 @@ vi.mock('@/lib/queue/queues', () => ({
   creatorEnrichmentQueue: { add: vi.fn() },
 }));
 
+vi.mock('@/lib/prisma', () => ({
+  prisma: {},
+}));
+
+
 import { callFastAPI } from '@/lib/internal-api/client';
 import { creatorEnrichmentQueue } from '@/lib/queue/queues';
 

@@ -2,6 +2,7 @@ import { callFastAPI } from '@/lib/internal-api/client';
 import { creatorEnrichmentQueue } from '@/lib/queue/queues';
 import { HEADLINE_FILTER_KEYWORDS } from '@/lib/constants';
 import { getWorkerLogger } from '@/lib/utils/worker-logger';
+import { LinkedInSeederAccountModel } from '@/backend/models/seeder-rotation';
 
 const log = getWorkerLogger('candidate-extraction');
 
@@ -53,10 +54,17 @@ export async function extractCandidatesFromPost(
     outlierScore,
   });
 
+  const seederAcc = await LinkedInSeederAccountModel.getNextSeederAccount();
+  const headers: Record<string, string> = {};
+  if (seederAcc) {
+    headers['x-unipile-account-id'] = seederAcc.unipileAccountId;
+  }
+
   const fetchStart = Date.now();
   const interactions = await callFastAPI<PostInteraction[]>(
     '/internal/posts/interactions',
-    { platform_post_id: platformPostId }
+    { platform_post_id: platformPostId },
+    headers
   );
   const fetchMs = Date.now() - fetchStart;
 

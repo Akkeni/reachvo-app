@@ -6,6 +6,8 @@ import { callFastAPI } from '@/lib/internal-api/client';
 import { competitorScoringQueue } from '@/lib/queue/queues';
 import { sanitizeLogErrorMessage } from '@/lib/utils/sanitizer';
 
+import { LinkedInSeederAccountModel } from '@/backend/models/seeder-rotation';
+
 interface IngestionJobData {
   workspaceId: string;
   competitorId: string;
@@ -36,6 +38,13 @@ export const processIngestionJob = async (job: Job<IngestionJobData>) => {
       throw new Error(`Competitor ${competitorId} not found in workspace ${workspaceId}`);
     }
 
+    // Get the next rotated seeder account
+    const seederAcc = await LinkedInSeederAccountModel.getNextSeederAccount();
+    const headers: Record<string, string> = {};
+    if (seederAcc) {
+      headers['x-unipile-account-id'] = seederAcc.unipileAccountId;
+    }
+
     // 2. Call FastAPI for ingestion
     const result = await callFastAPI<{
       posts: UnipilePost[];
@@ -54,7 +63,7 @@ export const processIngestionJob = async (job: Job<IngestionJobData>) => {
       linkedin_url: competitor.linkedinUrl,
       since_date: competitor.lastFetchedAt?.toISOString(),
       limit: 20,
-    });
+    }, headers);
 
     const isRestricted = result.status === 'restricted';
 

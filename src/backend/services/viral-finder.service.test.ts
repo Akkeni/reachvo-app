@@ -75,6 +75,8 @@ describe('ViralFinderService', () => {
       linkedin_url: 'https://linkedin.com/in/test',
       limit: 50,
       creator_avg_rate: 0.08,
+    }, {
+      'x-unipile-account-id': 'mock-seeder-account-id',
     });
 
     expect(ViralFinderModel.upsertCachedResult).toHaveBeenCalledWith(

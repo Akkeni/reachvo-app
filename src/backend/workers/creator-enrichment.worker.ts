@@ -5,8 +5,10 @@ import { Prisma } from '@prisma/client';
 import { callFastAPI } from '@/lib/internal-api/client';
 import { getWorkerLogger } from '@/lib/utils/worker-logger';
 import { sanitizeLogErrorMessage } from '@/lib/utils/sanitizer';
+import { LinkedInSeederAccountModel } from '@/backend/models/seeder-rotation';
 
 const log = getWorkerLogger('creator-enrichment');
+
 
 interface CreatorEnrichmentJobData {
   workspaceId: string;
@@ -109,11 +111,18 @@ export const processCreatorEnrichmentJob = async (job: Job<CreatorEnrichmentJobD
       return { status: 'ignored', reason: 'existing_pending_with_higher_or_equal_likes' };
     }
 
+    // Get the next rotated seeder account
+    const seederAcc = await LinkedInSeederAccountModel.getNextSeederAccount();
+    const headers: Record<string, string> = {};
+    if (seederAcc) {
+      headers['x-unipile-account-id'] = seederAcc.unipileAccountId;
+    }
+
     // 3. Call FastAPI to enrich profile data
     log.debug('Fetching profile enrichment from FastAPI', { linkedinUrl });
     const enriched = await callFastAPI<FastAPIEnrichResponse>('/internal/creator/enrich', {
       linkedin_url: linkedinUrl,
-    });
+    }, headers);
 
     const followersCount = enriched.followers_count || 0;
     const avgEngagementRate = enriched.avg_engagement_rate || 0.0;

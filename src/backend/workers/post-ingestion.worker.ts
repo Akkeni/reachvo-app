@@ -7,6 +7,8 @@ import { postScoringQueue } from '@/lib/queue/queues';
 import { deriveCountryCode } from './lib/country-derivation';
 import { sanitizeLogErrorMessage } from '@/lib/utils/sanitizer';
 
+import { LinkedInSeederAccountModel } from '@/backend/models/seeder-rotation';
+
 interface IngestionJobData {
   workspaceId: string;
   creatorId: string;
@@ -37,6 +39,13 @@ export const processIngestionJob = async (job: Job<IngestionJobData>) => {
       throw new Error(`Creator ${creatorId} not found in workspace ${workspaceId}`);
     }
 
+    // Get the next rotated seeder account
+    const seederAcc = await LinkedInSeederAccountModel.getNextSeederAccount();
+    const headers: Record<string, string> = {};
+    if (seederAcc) {
+      headers['x-unipile-account-id'] = seederAcc.unipileAccountId;
+    }
+
     // 2. Call FastAPI for ingestion
     const result = await callFastAPI<{
       posts: UnipilePost[];
@@ -55,7 +64,7 @@ export const processIngestionJob = async (job: Job<IngestionJobData>) => {
       linkedin_url: creator.linkedinUrl,
       since_date: creator.lastFetchedAt?.toISOString(),
       limit: 20,
-    });
+    }, headers);
 
     const isRestricted = result.status === 'restricted';
 

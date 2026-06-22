@@ -5,6 +5,8 @@ import { callFastAPI } from '@/lib/internal-api/client';
 import { Prisma } from '@prisma/client';
 import { sanitizeLogErrorMessage } from '@/lib/utils/sanitizer';
 
+import { LinkedInSeederAccountModel } from '@/backend/models/seeder-rotation';
+
 export interface ViralFinderApiResponse {
   posts: Record<string, unknown>[];
   creator_avg_rate: number;
@@ -28,6 +30,13 @@ export class ViralFinderService {
 
     const creatorAvgRate = monitoredCreator ? monitoredCreator.avgEngagementRate : undefined;
 
+    // Get the next rotated seeder account
+    const seederAcc = await LinkedInSeederAccountModel.getNextSeederAccount();
+    const headers: Record<string, string> = {};
+    if (seederAcc) {
+      headers['x-unipile-account-id'] = seederAcc.unipileAccountId;
+    }
+
     let response: ViralFinderApiResponse;
     const start = Date.now();
     try {
@@ -36,7 +45,7 @@ export class ViralFinderService {
         linkedin_url: linkedinUrl,
         limit: 50,
         creator_avg_rate: creatorAvgRate,
-      });
+      }, headers);
 
       const expiresAt = new Date();
       expiresAt.setHours(expiresAt.getHours() + 24);

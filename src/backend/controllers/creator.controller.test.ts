@@ -61,7 +61,7 @@ Alice File,https://www.linkedin.com/in/alicefile,Founder`;
 
   it('rejects file paths outside the project workspace boundaries', async () => {
     const response = await CreatorController.handleSeedRequest(WORKSPACE_ID, { filePath: '../../etc/passwd' });
-    expect(response.status).toBe(500);
+    expect(response.status).toBe(400);
     const data = await response.json();
     expect(data.error).toContain('Access denied');
   });

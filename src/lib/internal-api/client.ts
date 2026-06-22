@@ -5,7 +5,11 @@ if (typeof window !== 'undefined') {
   throw new Error("This module can only be executed on the server side");
 }
 
-export async function callFastAPI<T>(path: string, body: unknown): Promise<T> {
+export async function callFastAPI<T>(
+  path: string, 
+  body: unknown, 
+  headers?: Record<string, string>
+): Promise<T> {
   const url = `${process.env.AI_SERVICE_URL}${path}`;
   const secret = process.env.INTERNAL_API_SECRET;
   
@@ -18,6 +22,7 @@ export async function callFastAPI<T>(path: string, body: unknown): Promise<T> {
     headers: {
       'Content-Type': 'application/json',
       'Authorization': `Bearer ${secret}`,
+      ...headers,
     },
     body: JSON.stringify(body),
   });
@@ -30,3 +35,4 @@ export async function callFastAPI<T>(path: string, body: unknown): Promise<T> {
   
   return res.json() as Promise<T>;
 }
+

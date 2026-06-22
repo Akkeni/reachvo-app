@@ -29,3 +29,6 @@ export const cronDispatcherQueue = new Queue('cron-dispatcher', {
   },
 });
 
+export const warmupQueue = new Queue('warmup', DEFAULT_OPTIONS);
+
+

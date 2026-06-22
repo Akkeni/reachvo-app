@@ -29,7 +29,8 @@ function getTodayDateString(): string {
 }
 
 /** Resolves the absolute path to the daily log file. */
-function getLogFilePath(date: string): string {
+function getLogFilePath(): string {
+  const date = getTodayDateString();
   // process.cwd() == reachvo-app/ when npm run worker is invoked
   const logsDir = path.join(process.cwd(), 'storage', 'logs');
   return path.join(logsDir, `${date}.log`);
@@ -111,8 +112,7 @@ export class WorkerLogger {
 
   private write(level: LogLevel, message: string, context?: Record<string, unknown>): void {
     const timestamp = new Date().toISOString();
-    const today = getTodayDateString();
-    const logPath = getLogFilePath(today);
+    const logPath = getLogFilePath();
 
     // Build structured log entry
     const entry: LogEntry = {
