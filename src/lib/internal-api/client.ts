@@ -1,3 +1,5 @@
+import { sanitizeLogErrorMessage } from '@/lib/utils/sanitizer';
+
 // Server-side ONLY — never import in 'use client' components
 if (typeof window !== 'undefined') {
   throw new Error("This module can only be executed on the server side");
@@ -21,9 +23,8 @@ export async function callFastAPI<T>(path: string, body: unknown): Promise<T> {
   });
   
   if (!res.ok) {
-    // Never expose internal error details to client directly without checking
     const errorText = await res.text().catch(() => "");
-    console.error("Internal API Error", res.status, path, errorText);
+    console.error("Internal API Error", res.status, path, sanitizeLogErrorMessage(errorText));
     throw new Error(`Internal service error: ${res.status}`);
   }
   

@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { CandidateService } from '@/backend/services/candidate.service';
+import { sanitizeLogErrorMessage } from '@/lib/utils/sanitizer';
 
 const ListQuerySchema = z.object({
   status: z.enum(['pending', 'approved', 'rejected']).optional(),
@@ -25,8 +26,10 @@ export class CandidateController {
       const data = await CandidateService.listCandidates(workspaceId, parsed.data.status);
       return NextResponse.json(data);
     } catch (err: unknown) {
+      const errMsg = err instanceof Error ? err.message : String(err);
+      console.error('Error listing candidates:', sanitizeLogErrorMessage(errMsg));
       return NextResponse.json(
-        { error: err instanceof Error ? err.message : String(err) },
+        { error: 'Failed to retrieve candidates' },
         { status: 500 }
       );
     }
@@ -48,8 +51,10 @@ export class CandidateController {
         return NextResponse.json(result);
       }
     } catch (err: unknown) {
+      const errMsg = err instanceof Error ? err.message : String(err);
+      console.error('Error executing candidate action:', sanitizeLogErrorMessage(errMsg));
       return NextResponse.json(
-        { error: err instanceof Error ? err.message : String(err) },
+        { error: 'Failed to execute candidate action' },
         { status: 500 }
       );
     }

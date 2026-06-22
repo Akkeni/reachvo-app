@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { CreatorService } from '@/backend/services/creator.service';
 import fs from 'fs/promises';
 import path from 'path';
+import { sanitizeLogErrorMessage } from '@/lib/utils/sanitizer';
 
 const CreatorSchema = z.object({
   linkedinUrl: z.string().url(),
@@ -119,8 +120,15 @@ export class CreatorController {
       });
       return NextResponse.json(data);
     } catch (err: unknown) {
+      const errMsg = err instanceof Error ? err.message : String(err);
+      console.error('Error seeding creators:', sanitizeLogErrorMessage(errMsg));
+      
+      // Return 400/403 for access validation errors, otherwise 500
+      if (errMsg.includes('Access denied')) {
+        return NextResponse.json({ error: errMsg }, { status: 400 });
+      }
       return NextResponse.json(
-        { error: err instanceof Error ? err.message : String(err) },
+        { error: 'Failed to seed creators' },
         { status: 500 }
       );
     }

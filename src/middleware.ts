@@ -34,11 +34,13 @@ export async function middleware(request: NextRequest) {
 
   const path = request.nextUrl.pathname
 
-  // Protected route boundaries
-  const isProtectedPath = path.startsWith('/dashboard') || path.startsWith('/api')
-  const isAuthApiPath = path.startsWith('/api/auth')
+  // Explicit allowlist for public API and page routes that do not require authentication
+  const PUBLIC_PREFIXES = ['/api/auth'];
+  const isPublicApi = PUBLIC_PREFIXES.some(prefix => path.startsWith(prefix));
 
-  if (isProtectedPath && !isAuthApiPath) {
+  const isProtectedPath = path.startsWith('/dashboard') || (path.startsWith('/api') && !isPublicApi);
+
+  if (isProtectedPath) {
     if (!user) {
       // Redirect unauthenticated traffic targeting dashboard or secure APIs
       if (path.startsWith('/api')) {

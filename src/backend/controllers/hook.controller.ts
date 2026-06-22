@@ -3,6 +3,8 @@ import { z } from 'zod';
 import { HookService } from '@/backend/services/hook.service';
 import { HookModel } from '@/backend/models/hook.model';
 
+import { sanitizeLogErrorMessage } from '@/lib/utils/sanitizer';
+
 // Re-use LinkedIn profile URL pattern for early Zod validation
 const LINKEDIN_PROFILE_RE = /^https?:\/\/(?:[a-z0-9\-]+\.)?linkedin\.com\/in\/[^/?#\s]+\/?(?:[?#].*)?$/i;
 
@@ -32,11 +34,9 @@ export class HookController {
     payload: unknown
   ) {
     const result = HookGenerateSchema.safeParse(payload);
-    console.log('result ', result);
     if (!result.success) {
       return NextResponse.json({ error: result.error }, { status: 400 });
     }
-    console.log('calling generate hooks ');
     try {
       const data = await HookService.generateHooks({
         workspaceId,
@@ -47,11 +47,12 @@ export class HookController {
         tone: result.data.tone,
         framework: result.data.framework || 'general',
       });
-      console.log('response ', data);
       return NextResponse.json(data);
     } catch (err: unknown) {
+      const errMsg = err instanceof Error ? err.message : String(err);
+      console.error('Error generating hooks:', sanitizeLogErrorMessage(errMsg));
       return NextResponse.json(
-        { error: err instanceof Error ? err.message : String(err) },
+        { error: 'Failed to generate hooks' },
         { status: 500 }
       );
     }
@@ -75,8 +76,10 @@ export class HookController {
       );
       return NextResponse.json({ success: true, data: updatedGen });
     } catch (err: unknown) {
+      const errMsg = err instanceof Error ? err.message : String(err);
+      console.error('Error selecting hook:', sanitizeLogErrorMessage(errMsg));
       return NextResponse.json(
-        { error: err instanceof Error ? err.message : String(err) },
+        { error: 'Failed to select hook' },
         { status: 500 }
       );
     }
@@ -101,8 +104,10 @@ export class HookController {
       });
       return NextResponse.json({ success: true, data: updatedGen });
     } catch (err: unknown) {
+      const errMsg = err instanceof Error ? err.message : String(err);
+      console.error('Error logging hook feedback:', sanitizeLogErrorMessage(errMsg));
       return NextResponse.json(
-        { error: err instanceof Error ? err.message : String(err) },
+        { error: 'Failed to log feedback' },
         { status: 500 }
       );
     }
@@ -113,8 +118,10 @@ export class HookController {
       const analytics = await HookModel.getAnalytics(workspaceId);
       return NextResponse.json(analytics);
     } catch (err: unknown) {
+      const errMsg = err instanceof Error ? err.message : String(err);
+      console.error('Error getting hook analytics:', sanitizeLogErrorMessage(errMsg));
       return NextResponse.json(
-        { error: err instanceof Error ? err.message : String(err) },
+        { error: 'Failed to retrieve hook analytics' },
         { status: 500 }
       );
     }
@@ -125,8 +132,10 @@ export class HookController {
       const list = await HookModel.listGenerations(workspaceId);
       return NextResponse.json(list);
     } catch (err: unknown) {
+      const errMsg = err instanceof Error ? err.message : String(err);
+      console.error('Error listing hook generations:', sanitizeLogErrorMessage(errMsg));
       return NextResponse.json(
-        { error: err instanceof Error ? err.message : String(err) },
+        { error: 'Failed to list hook generations' },
         { status: 500 }
       );
     }

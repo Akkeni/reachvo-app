@@ -1,6 +1,8 @@
 import { prisma } from '@/lib/prisma';
 import { AuthAuditLogModel, type CreateAuthAuditLogParams } from '@/backend/models/auth-audit-log.model';
 
+import { sanitizeLogErrorMessage } from '@/lib/utils/sanitizer';
+
 export type LogAuthEventOptions = Omit<CreateAuthAuditLogParams, 'ipAddress'> & {
   ipAddress?: string;
 };
@@ -38,7 +40,8 @@ export class AuthService {
    * Prevents leaking implementation details to clients (OWASP A02).
    */
   static sanitizeError(error: unknown): string {
-    console.error('Auth error occurred:', error);
+    const rawMsg = error instanceof Error ? error.message : typeof error === 'string' ? error : JSON.stringify(error);
+    console.error('Auth error occurred:', sanitizeLogErrorMessage(rawMsg));
     
     let message = 'An unexpected error occurred.';
     if (error instanceof Error) {

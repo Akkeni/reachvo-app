@@ -18,7 +18,6 @@ export class HookService {
 
     // Fetch top scoring posts globally in the workspace
     const posts = await PostModel.getTopScoringPosts(workspaceId, 100);
-    console.log('posts fetchedk ', posts.length);
     if (posts.length < 5) {
       throw new Error(
         'Not enough creator post data available. Please seed or ingest more creator posts first.'
@@ -31,7 +30,6 @@ export class HookService {
     let status = 'success';
 
     try {
-      console.log('calling fast api ', topic);
       response = await callFastAPI<{
         hooks: { hook: string; engagement_prediction: number }[];
         provider: string;
@@ -50,7 +48,6 @@ export class HookService {
           outlier_score: p.outlierScore,
         })),
       });
-      console.log('response from fast api ', response);
     } catch (e: unknown) {
       status = 'failed';
       errorMsg = e instanceof Error ? e.message : String(e);

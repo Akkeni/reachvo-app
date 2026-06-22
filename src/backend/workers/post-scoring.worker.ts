@@ -4,6 +4,8 @@ import { prisma } from '@/lib/prisma';
 import { callFastAPI } from '@/lib/internal-api/client';
 import { extractCandidatesFromPost } from '@/backend/workers/lib/candidate-extraction';
 
+import { sanitizeLogErrorMessage } from '@/lib/utils/sanitizer';
+
 interface ScoringJobData {
   workspaceId: string;
   creatorId: string;
@@ -20,7 +22,10 @@ export const postScoringWorker = new Worker<ScoringJobData>(
     });
 
     if (!creator) {
-      throw new Error(`Creator ${creatorId} not found in workspace ${workspaceId}`);
+      console.error(
+        `[post-scoring] Creator not found or unauthorized. ID: ${creatorId}, Workspace: ${workspaceId}`
+      );
+      throw new Error('Creator not found or unauthorized for workspace.');
     }
 
     // Fetch unscored posts
@@ -87,10 +92,11 @@ export const postScoringWorker = new Worker<ScoringJobData>(
               data: { candidateProcessed: true },
             });
           } catch (err) {
+            const errMsg = err instanceof Error ? err.message : String(err);
             console.error(
               '[post-scoring] Failed to extract candidates for post:',
               updatedPost.id,
-              err
+              sanitizeLogErrorMessage(errMsg)
             );
           }
         }
@@ -98,8 +104,9 @@ export const postScoringWorker = new Worker<ScoringJobData>(
 
       return { scored: scoredPosts.length };
     } catch (error: unknown) {
-      console.error('Failed to score posts for creator', creatorId, error);
-      throw error;
+      const errMsg = error instanceof Error ? error.message : String(error);
+      console.error('Failed to score posts for creator ID:', creatorId, sanitizeLogErrorMessage(errMsg));
+      throw new Error('Failed to score posts for creator');
     }
   },
   {

@@ -1,14 +1,17 @@
 import { cronDispatcherQueue } from './queues';
+import { getWorkerLogger } from '@/lib/utils/worker-logger';
+
+const log = getWorkerLogger('scheduler');
 
 export async function setupSchedules() {
-  console.log('Setting up scheduled jobs...');
+  log.info('Setting up scheduled jobs...');
 
   // Clean up all existing repeatable jobs first to avoid duplicate schedules from old cron patterns
   const repeatableJobs = await cronDispatcherQueue.getRepeatableJobs();
   for (const job of repeatableJobs) {
     await cronDispatcherQueue.removeRepeatableByKey(job.key);
   }
-  console.log(`Cleared ${repeatableJobs.length} old repeatable jobs.`);
+  log.info(`Cleared ${repeatableJobs.length} old repeatable jobs.`);
 
   // ── Daily: refresh posts for all active monitored creators ─────────────────
   await cronDispatcherQueue.add(
@@ -21,7 +24,7 @@ export async function setupSchedules() {
       jobId: 'daily-ingestion-dispatcher', // Stable ID prevents duplicate repeatable jobs
     }
   );
-  console.log("Scheduled: 'dispatch-daily-ingestion' (Every 24 hours @ midnight UTC)");
+  log.info("Scheduled: 'dispatch-daily-ingestion' (Every 24 hours @ midnight UTC)");
 
   // ── Periodic: mine viral post interactions → populate CreatorCandidate ─────
   // Default: every 30 minutes. Override via CANDIDATE_DISCOVERY_CRON env var
@@ -37,6 +40,5 @@ export async function setupSchedules() {
       jobId: 'candidate-discovery-dispatcher', // Stable ID prevents duplicate repeatable jobs
     }
   );
-  console.log(`Scheduled: 'dispatch-candidate-discovery' (Pattern: "${candidateCronPattern}")`);
+  log.info(`Scheduled: 'dispatch-candidate-discovery' (Pattern: "${candidateCronPattern}")`);
 }
-

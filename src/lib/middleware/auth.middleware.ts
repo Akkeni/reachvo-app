@@ -2,11 +2,13 @@ import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { AuthService } from '@/backend/services/auth.service';
 
+export type UserRole = 'member' | 'admin';
+
 export interface AuthenticatedRequestContext<T = Record<string, string>> {
   workspaceId: string;
   userId: string;
   params: T;
-  role: string;
+  role: UserRole;
 }
 
 export type AuthenticatedRouteHandler<T = Record<string, string>> = (
@@ -40,7 +42,7 @@ export function withAuth<T = Record<string, string>>(handler: AuthenticatedRoute
       return handler(request, {
         workspaceId: userContext.workspaceId,
         userId: userContext.id,
-        role: userContext.role,
+        role: userContext.role as UserRole,
         params: resolvedParams,
       });
     } catch {
@@ -52,7 +54,7 @@ export function withAuth<T = Record<string, string>>(handler: AuthenticatedRoute
 /**
  * Middleware wrapper to restrict access to a specific role.
  */
-export function withRole<T = Record<string, string>>(role: string, handler: AuthenticatedRouteHandler<T>) {
+export function withRole<T = Record<string, string>>(role: UserRole, handler: AuthenticatedRouteHandler<T>) {
   return withAuth<T>(async (request, context) => {
     if (context.role !== role) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
