@@ -7,7 +7,7 @@ export const RegisterSchema = z.object({
 
 export const VerifyOtpSchema = z.object({
   email: z.string().email('Please enter a valid email address.'),
-  token: z.string().length(6, 'Verification code must be exactly 6 digits.'),
+  token: z.string().length(8, 'Verification code must be exactly 8 digits.'),
   type: z.enum(['signup', 'magiclink', 'recovery']).default('signup')
 })
 
@@ -16,7 +16,7 @@ export const LoginSchema = z.object({
 })
 
 export const OAuthProviderSchema = z.object({
-  provider: z.enum(['google', 'linkedin'])
+  provider: z.enum(['google', 'linkedin_oidc'])
 })
 
 export type RegisterInput = z.infer<typeof RegisterSchema>

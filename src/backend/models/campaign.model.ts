@@ -310,6 +310,36 @@ export class CampaignModel {
     });
   }
 
+  static async bulkCreateContacts(workspaceId: string, contactsInput: { name: string; email?: string | null; company?: string | null; title?: string | null }[]) {
+    const user = await prisma.user.findFirst({
+      where: { workspaceId }
+    });
+    if (!user) throw new Error("No user found in active workspace to assign contacts.");
+
+    const createdIds: string[] = [];
+    
+    for (const c of contactsInput) {
+      const parts = c.name.trim().split(/\s+/);
+      const firstName = parts[0] || "Prospect";
+      const lastName = parts.slice(1).join(" ") || "";
+
+      const contact = await prisma.contact.create({
+        data: {
+          workspaceId,
+          userId: user.id,
+          firstName,
+          lastName,
+          workEmail: c.email,
+          company: c.company,
+          title: c.title,
+          isImported: true
+        }
+      });
+      createdIds.push(contact.id);
+    }
+    return createdIds;
+  }
+
   static async assignContactsToCampaign(campaignId: string, contactIds: string[], workspaceId: string) {
     if (!contactIds.length) return;
     const values = contactIds.map(contactId => ({

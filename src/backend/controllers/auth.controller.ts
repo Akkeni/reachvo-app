@@ -43,12 +43,14 @@ export class AuthController {
 
     const { email, fullName } = parsed.data;
     const supabase = await createClient();
+    const appUrl = process.env.NEXT_PUBLIC_APP_URL ?? 'http://localhost:3000';
 
     const { error } = await supabase.auth.signInWithOtp({
       email,
       options: {
         shouldCreateUser: true,
         data: { full_name: fullName },
+        emailRedirectTo: `${appUrl}/api/auth/callback?next=/dashboard`,
       },
     });
 
@@ -153,10 +155,14 @@ export class AuthController {
 
     const { email } = parsed.data;
     const supabase = await createClient();
+    const appUrl = process.env.NEXT_PUBLIC_APP_URL ?? 'http://localhost:3000';
 
     const { error } = await supabase.auth.signInWithOtp({
       email,
-      options: { shouldCreateUser: false },
+      options: {
+        shouldCreateUser: false,
+        emailRedirectTo: `${appUrl}/api/auth/callback?next=/dashboard`,
+      },
     });
 
     if (error) {
@@ -229,6 +235,7 @@ export class AuthController {
         email: userContext.email,
         workspaceId: userContext.workspaceId,
         role: userContext.role,
+        fullName: user.user_metadata?.full_name || null,
       },
     });
   }

@@ -27,7 +27,13 @@ const SaveStepsSchema = z.object({
 
 const AssignContactsSchema = z.object({
   contact_ids: z.array(z.string().cuid()).optional(),
-  list_ids: z.array(z.string().cuid()).optional()
+  list_ids: z.array(z.string().cuid()).optional(),
+  contacts: z.array(z.object({
+    name: z.string(),
+    email: z.string().email().optional().nullable(),
+    company: z.string().optional().nullable(),
+    title: z.string().optional().nullable()
+  })).optional()
 });
 
 const ScheduleCampaignSchema = z.object({
@@ -189,9 +195,14 @@ export class CampaignController {
 
     try {
       let contactIds = parsed.data.contact_ids || [];
-      if (parsed.data.list_ids && parsed.data.list_ids.length > 0) {
-        // Fetch lists contacts if lists are supported in Reachvo
-        // For now, enrollees are processed by raw IDs
+      
+      // Auto-create raw contact records if passed
+      if (parsed.data.contacts && parsed.data.contacts.length > 0) {
+        const createdIds = await CampaignModel.bulkCreateContacts(
+          workspaceId,
+          parsed.data.contacts
+        );
+        contactIds = [...contactIds, ...createdIds];
       }
 
       await CampaignModel.assignContactsToCampaign(campaignId, contactIds, workspaceId);
