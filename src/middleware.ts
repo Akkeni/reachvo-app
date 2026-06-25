@@ -1,12 +1,19 @@
 import { NextResponse, type NextRequest } from 'next/server'
 import { createServerClient } from '@supabase/ssr'
+import createMiddleware from 'next-intl/middleware';
+
+const intlMiddleware = createMiddleware({
+  locales: ['en', 'nl'],
+  defaultLocale: 'en'
+});
 
 export async function middleware(request: NextRequest) {
-  let response = NextResponse.next({
-    request: {
-      headers: request.headers,
-    },
-  })
+  const path = request.nextUrl.pathname;
+  const pathWithoutLocale = path.replace(/^\/(en|nl)/, "") || "/";
+  const isApiRoute = path.startsWith("/api") || pathWithoutLocale.startsWith("/api");
+
+  // Execute next-intl routing middleware first to initialize response headers and locale mapping, bypassing API routes
+  const response = isApiRoute ? NextResponse.next() : intlMiddleware(request);
 
   const supabase = createServerClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -18,9 +25,6 @@ export async function middleware(request: NextRequest) {
         },
         setAll(cookiesToSet) {
           cookiesToSet.forEach(({ name, value }) => request.cookies.set(name, value))
-          response = NextResponse.next({
-            request,
-          })
           cookiesToSet.forEach(({ name, value, options }) =>
             response.cookies.set(name, value, options)
           )
@@ -29,30 +33,29 @@ export async function middleware(request: NextRequest) {
     }
   )
 
-  // Retrieve user session which triggers token refresh if expired
   const { data: { user } } = await supabase.auth.getUser()
 
-  const path = request.nextUrl.pathname
 
   // Explicit allowlist for public API and page routes that do not require authentication
   const PUBLIC_PREFIXES = ['/api/auth'];
-  const isPublicApi = PUBLIC_PREFIXES.some(prefix => path.startsWith(prefix));
+  const isPublicApi = PUBLIC_PREFIXES.some(prefix => pathWithoutLocale.startsWith(prefix));
 
-  const isProtectedPath = path.startsWith('/dashboard') || (path.startsWith('/api') && !isPublicApi);
+  const isProtectedPath = pathWithoutLocale.startsWith('/dashboard') || (pathWithoutLocale.startsWith('/api') && !isPublicApi);
 
   if (isProtectedPath) {
     if (!user) {
-      // Redirect unauthenticated traffic targeting dashboard or secure APIs
-      if (path.startsWith('/api')) {
+      if (pathWithoutLocale.startsWith('/api')) {
         return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
       }
-      return NextResponse.redirect(new URL('/login', request.url))
+      const locale = request.cookies.get('NEXT_LOCALE')?.value || 'en';
+      return NextResponse.redirect(new URL(`/${locale}/login`, request.url))
     }
   }
 
   // Redirect authenticated traffic trying to access auth pages back to dashboard
-  if ((path === '/login' || path === '/register') && user) {
-    return NextResponse.redirect(new URL('/dashboard', request.url))
+  if ((pathWithoutLocale === '/login' || pathWithoutLocale === '/register') && user) {
+    const locale = request.cookies.get('NEXT_LOCALE')?.value || 'en';
+    return NextResponse.redirect(new URL(`/${locale}/dashboard`, request.url))
   }
 
   return response

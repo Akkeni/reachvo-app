@@ -13,10 +13,11 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
-import { Bell, Search } from "lucide-react";
-import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { Bell, Search, Globe } from "lucide-react";
+import { Link, useRouter, usePathname } from "@/i18n/navigation";
+import { useParams } from "next/navigation";
 import { useUser } from "@/hooks/use-user";
+import { useTranslations } from "next-intl";
 
 function getInitials(name?: string | null, email?: string) {
   if (name) {
@@ -36,7 +37,16 @@ function getInitials(name?: string | null, email?: string) {
 
 export function AppTopbar() {
   const router = useRouter();
+  const pathname = usePathname();
+  const params = useParams();
   const { user, loading } = useUser();
+  const t = useTranslations("Topbar");
+
+  const currentLocale = (params.locale as string) || "en";
+
+  const handleLocaleChange = (newLocale: "en" | "nl") => {
+    router.replace(pathname, { locale: newLocale });
+  };
 
   const handleSignOut = async () => {
     try {
@@ -62,12 +72,34 @@ export function AppTopbar() {
       <SidebarTrigger />
       <div className="relative ml-2 hidden max-w-md flex-1 md:block">
         <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-        <Input placeholder="Search posts, prospects, campaigns…" className="pl-8" />
+        <Input placeholder={t("searchPlaceholder")} className="pl-8" />
       </div>
       <div className="ml-auto flex items-center gap-1">
         <Button variant="ghost" size="icon" aria-label="Notifications">
           <Bell className="h-4 w-4" />
         </Button>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button variant="ghost" size="icon" aria-label="Select language" className="h-9 w-9 gap-1">
+              <Globe className="h-4 w-4" />
+              <span className="sr-only">Language</span>
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="w-32">
+            <DropdownMenuItem
+              onClick={() => handleLocaleChange("en")}
+              className={currentLocale === "en" ? "font-semibold bg-accent" : ""}
+            >
+              English
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              onClick={() => handleLocaleChange("nl")}
+              className={currentLocale === "nl" ? "font-semibold bg-accent" : ""}
+            >
+              Nederlands
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
         <ThemeToggle />
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
@@ -97,16 +129,16 @@ export function AppTopbar() {
             </DropdownMenuLabel>
             <DropdownMenuSeparator />
             <DropdownMenuItem asChild>
-              <Link href="/settings/profile">Profile</Link>
+              <Link href="/settings/profile">{t("profile")}</Link>
             </DropdownMenuItem>
             <DropdownMenuItem asChild>
-              <Link href="/settings/workspace">Workspace</Link>
+              <Link href="/settings/workspace">{t("workspace")}</Link>
             </DropdownMenuItem>
             <DropdownMenuItem asChild>
-              <Link href="/settings/billing">Billing</Link>
+              <Link href="/settings/billing">{t("billing")}</Link>
             </DropdownMenuItem>
             <DropdownMenuSeparator />
-            <DropdownMenuItem onClick={handleSignOut}>Sign out</DropdownMenuItem>
+            <DropdownMenuItem onClick={handleSignOut}>{t("signOut")}</DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
       </div>

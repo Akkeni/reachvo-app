@@ -1,0 +1,75 @@
+{
+  "Dashboard": {
+    "welcome": "Welkom terug{name} 👋",
+    "description": "Dit is er vandaag allemaal gebeurd op je LinkedIn, content en outreach.",
+    "newPost": "Nieuw bericht",
+    "discoverViral": "Ontdek virale berichten"
+  },
+  "Topbar": {
+    "searchPlaceholder": "Zoek berichten, prospects, campagnes...",
+    "profile": "Profiel",
+    "workspace": "Werkruimte",
+    "billing": "Facturering",
+    "signOut": "Afmelden"
+  },
+  "Auth": {
+    "login": {
+      "title": "Welkom terug",
+      "description": "Log in op je Reachvo-werkruimte.",
+      "emailLabel": "Werk e-mailadres",
+      "emailPlaceholder": "naam@bedrijf.nl",
+      "sendCode": "Inlogcode verzenden",
+      "sendingCode": "Code verzenden...",
+      "orContinueWith": "Of ga door met",
+      "newToReachvo": "Nieuw bij Reachvo?",
+      "createAccount": "Account aanmaken",
+      "enterCode": "Code invoeren",
+      "codeSent": "We hebben een verificatiecode verzonden naar {email}.",
+      "verificationCode": "Verificatiecode",
+      "codeLengthError": "Verificatiecode moet tussen de 6 en 8 cijfers lang zijn.",
+      "verifying": "Verifiëren...",
+      "verifyAndSignIn": "Verifiëren en Inloggen",
+      "resendCode": "Code opnieuw verzenden",
+      "changeEmail": "E-mailadres wijzigen"
+    },
+    "signup": {
+      "title": "Begin vandaag met groeien",
+      "description": "Voor altijd gratis abonnement. Geen creditcard vereist.",
+      "fullNameLabel": "Volledige naam",
+      "fullNamePlaceholder": "Alex Welsh",
+      "emailLabel": "Werk e-mailadres",
+      "emailPlaceholder": "naam@bedrijf.nl",
+      "createAccount": "Account aanmaken",
+      "creating": "Account aanmaken...",
+      "orContinueWith": "Of ga door met",
+      "alreadyHaveAccount": "Heb je al een account?",
+      "signIn": "Inloggen",
+      "enterCode": "Code invoeren",
+      "codeSent": "We hebben een verificatiecode verzonden naar {email}.",
+      "verificationCode": "Verificatiecode",
+      "codeLengthError": "Verificatiecode moet tussen de 6 en 8 cijfers lang zijn.",
+      "verifying": "Verifiëren...",
+      "verifyAndCreateAccount": "Verifiëren en Account Aanmaken",
+      "resendCode": "Code opnieuw verzenden",
+      "changeEmail": "E-mailadres wijzigen"
+    },
+    "passwordless": {
+      "title": "Reachvo is wachtwoordloos",
+      "description": "Om de accountbeveiliging te maximaliseren, gebruikt Reachvo geen wachtwoorden. Je kunt inloggen met een veilige eenmalige code die rechtstreeks naar je werk-e-mail is verzonden.",
+      "goToLogin": "Ga naar inloggen"
+    },
+    "verifyEmail": {
+      "title": "Controleer je inbox",
+      "description": "We hebben een bevestigingslink naar je e-mail verzonden. Klik erop om je werkruimte te activeren.",
+      "backToSignIn": "Terug naar inloggen"
+    },
+    "layout": {
+      "agreeText": "Door door te gaan ga je akkoord met onze",
+      "terms": "Algemene voorwaarden",
+      "and": "en ons",
+      "privacy": "Privacybeleid"
+    }
+  }
+}
+
+

@@ -1,0 +1,75 @@
+{
+  "Dashboard": {
+    "welcome": "Welcome back{name} 👋",
+    "description": "Here's what's happening across your LinkedIn, content, and outreach today.",
+    "newPost": "New post",
+    "discoverViral": "Discover viral posts"
+  },
+  "Topbar": {
+    "searchPlaceholder": "Search posts, prospects, campaigns...",
+    "profile": "Profile",
+    "workspace": "Workspace",
+    "billing": "Billing",
+    "signOut": "Sign out"
+  },
+  "Auth": {
+    "login": {
+      "title": "Welcome back",
+      "description": "Sign in to your Reachvo workspace.",
+      "emailLabel": "Work email",
+      "emailPlaceholder": "name@company.com",
+      "sendCode": "Send login code",
+      "sendingCode": "Sending code...",
+      "orContinueWith": "Or continue with",
+      "newToReachvo": "New to Reachvo?",
+      "createAccount": "Create an account",
+      "enterCode": "Enter code",
+      "codeSent": "We sent a verification code to {email}.",
+      "verificationCode": "Verification code",
+      "codeLengthError": "Verification code must be between 6 and 8 digits.",
+      "verifying": "Verifying...",
+      "verifyAndSignIn": "Verify and Sign In",
+      "resendCode": "Resend code",
+      "changeEmail": "Change email"
+    },
+    "signup": {
+      "title": "Start growing today",
+      "description": "Free forever plan. No credit card required.",
+      "fullNameLabel": "Full name",
+      "fullNamePlaceholder": "Alex Welsh",
+      "emailLabel": "Work email",
+      "emailPlaceholder": "name@company.com",
+      "createAccount": "Create account",
+      "creating": "Creating...",
+      "orContinueWith": "Or continue with",
+      "alreadyHaveAccount": "Already have an account?",
+      "signIn": "Sign in",
+      "enterCode": "Enter code",
+      "codeSent": "We sent a verification code to {email}.",
+      "verificationCode": "Verification code",
+      "codeLengthError": "Verification code must be between 6 and 8 digits.",
+      "verifying": "Verifying...",
+      "verifyAndCreateAccount": "Verify and Create Account",
+      "resendCode": "Resend code",
+      "changeEmail": "Change email"
+    },
+    "passwordless": {
+      "title": "Reachvo is passwordless",
+      "description": "To maximize account security, Reachvo does not use passwords. You can sign in using a secure one-time code sent directly to your work email.",
+      "goToLogin": "Go to login"
+    },
+    "verifyEmail": {
+      "title": "Check your inbox",
+      "description": "We've sent a confirmation link to your email. Click it to activate your workspace.",
+      "backToSignIn": "Back to sign in"
+    },
+    "layout": {
+      "agreeText": "By continuing you agree to our",
+      "terms": "Terms",
+      "and": "and",
+      "privacy": "Privacy Policy"
+    }
+  }
+}
+
+

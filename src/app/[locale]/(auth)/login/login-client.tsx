@@ -1,12 +1,12 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
-import Link from "next/link";
+import { useRouter, Link } from "@/i18n/navigation";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import * as z from "zod";
 import { toast } from "sonner";
+import { useTranslations } from "next-intl";
 
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -25,39 +25,37 @@ import {
   FormLabel,
   FormMessage,
 } from "@/components/ui/form";
-import { RegisterSchema } from "@/lib/validation/auth.schemas";
+import { LoginSchema } from "@/lib/validation/auth.schemas";
 
-type RegisterType = z.infer<typeof RegisterSchema>;
+type LoginType = z.infer<typeof LoginSchema>;
 
-export default function SignupClient() {
+export default function LoginClient() {
   const router = useRouter();
-  const [step, setStep] = useState<"details" | "otp">("details");
+  const t = useTranslations("Auth.login");
+  const [step, setStep] = useState<"email" | "otp">("email");
   const [loading, setLoading] = useState(false);
   const [emailAddress, setEmailAddress] = useState("");
   // Local state for the OTP code
   const [otpValue, setOtpValue] = useState("");
 
-  const registerForm = useForm<RegisterType>({
-    resolver: zodResolver(RegisterSchema),
-    defaultValues: { email: "", fullName: "" },
+  const emailForm = useForm<LoginType>({
+    resolver: zodResolver(LoginSchema),
+    defaultValues: { email: "" },
   });
 
-  // Handle register details submission
-  async function onRegister(data: RegisterType) {
+  // Handle email submission to dispatch OTP
+  async function onSendOtp(data: LoginType) {
     setLoading(true);
     try {
-      const res = await fetch("/api/auth/register", {
+      const res = await fetch("/api/auth/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          email: data.email,
-          fullName: data.fullName,
-        }),
+        body: JSON.stringify({ email: data.email }),
       });
 
       const body = await res.json();
       if (!res.ok) {
-        throw new Error(body.error || "Failed to register account.");
+        throw new Error(body.error || "Failed to send code.");
       }
 
       setEmailAddress(data.email);
@@ -81,7 +79,7 @@ export default function SignupClient() {
         body: JSON.stringify({
           email: emailAddress,
           token: otpValue,
-          type: "signup",
+          type: "signup", // Login uses "signup" mapping in controller
         }),
       });
 
@@ -90,7 +88,7 @@ export default function SignupClient() {
         throw new Error(body.error || "Verification failed.");
       }
 
-      toast.success("Account created successfully!");
+      toast.success("Signed in successfully!");
       router.push("/dashboard");
       router.refresh();
     } catch (err: any) {
@@ -103,13 +101,10 @@ export default function SignupClient() {
   // Resend code handler
   async function onResendCode() {
     try {
-      const res = await fetch("/api/auth/register", {
+      const res = await fetch("/api/auth/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          email: emailAddress,
-          fullName: registerForm.getValues("fullName"),
-        }),
+        body: JSON.stringify({ email: emailAddress }),
       });
       if (!res.ok) throw new Error();
       toast.success("A new verification code has been sent.");
@@ -125,40 +120,22 @@ export default function SignupClient() {
   return (
     <Card className="border-border/60 shadow-elegant">
       <CardContent className="p-8">
-        {step === "details" ? (
+        {step === "email" ? (
           <>
-            <h1 className="text-2xl font-semibold">Start growing today</h1>
-            <p className="mt-1 text-sm text-muted-foreground">Free forever plan. No credit card required.</p>
-
-            <Form {...registerForm}>
-              <form onSubmit={registerForm.handleSubmit(onRegister)} className="mt-6 space-y-4">
+            <h1 className="text-2xl font-semibold">{t("title")}</h1>
+            <p className="mt-1 text-sm text-muted-foreground">{t("description")}</p>
+ 
+            <Form {...emailForm}>
+              <form onSubmit={emailForm.handleSubmit(onSendOtp)} className="mt-6 space-y-4">
                 <FormField
-                  control={registerForm.control}
-                  name="fullName"
-                  render={({ field }) => (
-                    <FormItem className="space-y-1.5">
-                      <FormLabel>Full name</FormLabel>
-                      <FormControl>
-                        <Input
-                          placeholder="Alex Welsh"
-                          autoComplete="name"
-                          {...field}
-                        />
-                      </FormControl>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
-
-                <FormField
-                  control={registerForm.control}
+                  control={emailForm.control}
                   name="email"
                   render={({ field }) => (
                     <FormItem className="space-y-1.5">
-                      <FormLabel>Work email</FormLabel>
+                      <FormLabel>{t("emailLabel")}</FormLabel>
                       <FormControl>
                         <Input
-                          placeholder="name@company.com"
+                          placeholder={t("emailPlaceholder")}
                           type="email"
                           autoComplete="email"
                           {...field}
@@ -168,20 +145,20 @@ export default function SignupClient() {
                     </FormItem>
                   )}
                 />
-
+ 
                 <Button type="submit" disabled={loading} className="w-full bg-gradient-primary text-primary-foreground">
-                  {loading ? "Creating..." : "Create account"}
+                  {loading ? t("sendingCode") : t("sendCode")}
                 </Button>
-
+ 
                 <div className="relative my-4 flex items-center justify-center">
                   <div className="absolute inset-0 flex items-center">
                     <div className="w-full border-t border-border/60" />
                   </div>
                   <span className="relative bg-card px-2 text-[10px] uppercase text-muted-foreground">
-                    Or continue with
+                    {t("orContinueWith")}
                   </span>
                 </div>
-
+ 
                 <div className="grid grid-cols-2 gap-2">
                   <Button
                     type="button"
@@ -207,22 +184,24 @@ export default function SignupClient() {
               </form>
             </Form>
             <p className="mt-6 text-center text-sm text-muted-foreground">
-              Already have an account?{" "}
-              <Link href="/login" className="text-primary hover:underline font-medium">
-                Sign in
+              {t("newToReachvo")}{" "}
+              <Link href="/signup" className="text-primary hover:underline font-medium">
+                {t("createAccount")}
               </Link>
             </p>
           </>
         ) : (
           <>
-            <h1 className="text-2xl font-semibold">Enter code</h1>
+            <h1 className="text-2xl font-semibold">{t("enterCode")}</h1>
             <p className="mt-1 text-sm text-muted-foreground">
-              We sent a verification code to <span className="font-semibold text-foreground">{emailAddress}</span>.
+              {t.rich("codeSent", {
+                email: () => <span className="font-semibold text-foreground">{emailAddress}</span>,
+              })}
             </p>
-
+ 
             <div className="mt-6 space-y-4">
               <div className="space-y-1.5 flex flex-col items-center">
-                <Label className="self-start">Verification code</Label>
+                <Label className="self-start">{t("verificationCode")}</Label>
                 
                 <div className="flex justify-center w-full py-2">
                   <InputOTP
@@ -242,14 +221,14 @@ export default function SignupClient() {
                     </InputOTPGroup>
                   </InputOTP>
                 </div>
-
+ 
                 {isLengthInvalid && (
                   <p className="text-[0.8rem] font-medium text-destructive self-start">
-                    Verification code must be between 6 and 8 digits.
+                    {t("codeLengthError")}
                   </p>
                 )}
               </div>
-
+ 
               {/* Show button ONLY when validation passes */}
               {isValidLength && (
                 <Button 
@@ -258,27 +237,27 @@ export default function SignupClient() {
                   onClick={onVerifyOtp}
                   className="w-full bg-gradient-primary text-primary-foreground"
                 >
-                  {loading ? "Verifying..." : "Verify and Create Account"}
+                  {loading ? t("verifying") : t("verifyAndSignIn")}
                 </Button>
               )}
-
+ 
               <div className="mt-4 flex items-center justify-between text-xs">
                 <button
                   type="button"
                   onClick={onResendCode}
                   className="text-primary hover:underline cursor-pointer"
                 >
-                  Resend code
+                  {t("resendCode")}
                 </button>
                 <button
                   type="button"
                   onClick={() => {
                     setOtpValue("");
-                    setStep("details");
+                    setStep("email");
                   }}
                   className="text-muted-foreground hover:text-foreground cursor-pointer"
                 >
-                  Change email
+                  {t("changeEmail")}
                 </button>
               </div>
             </div>

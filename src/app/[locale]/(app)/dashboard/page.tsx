@@ -10,6 +10,7 @@ import { growthSeries, topPosts, campaigns, activity, recommendations } from "@/
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import { useUser } from "@/hooks/use-user";
+import { useTranslations } from "next-intl";
 
 const AreaSeries = dynamic(
   () => import("@/components/app/charts").then((mod) => mod.AreaSeries),
@@ -18,21 +19,22 @@ const AreaSeries = dynamic(
 
 export default function DashboardPage() {
   const { user, loading } = useUser();
+  const t = useTranslations("Dashboard");
   const greetingName = loading ? "" : user?.fullName ? `, ${user.fullName}` : "";
 
   return (
     <div className="space-y-8">
       <PageHeader
-        title={`Welcome back${greetingName} 👋`}
-        description="Here's what's happening across your LinkedIn, content, and outreach today."
+        title={t("welcome", { name: greetingName })}
+        description={t("description")}
         actions={
           <>
             <Button variant="outline" asChild>
-              <Link href="/viral">Discover viral posts</Link>
+              <Link href="/viral">{t("discoverViral")}</Link>
             </Button>
             <Button asChild className="bg-gradient-primary text-primary-foreground">
               <Link href="/content/generator">
-                <Plus className="mr-1 h-4 w-4" /> New post
+                <Plus className="mr-1 h-4 w-4" /> {t("newPost")}
               </Link>
             </Button>
           </>
