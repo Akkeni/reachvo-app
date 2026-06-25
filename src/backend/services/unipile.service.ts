@@ -202,7 +202,7 @@ export class UnipileService {
     providerId?: string;
   }) {
     const { messaging } = this.getClient();
-    let targetChatId = params.chatId;
+    const targetChatId = params.chatId;
     let targetProviderId = params.providerId;
 
     if (targetChatId) {

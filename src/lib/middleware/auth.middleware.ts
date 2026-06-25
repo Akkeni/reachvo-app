@@ -36,7 +36,7 @@ export function withAuth<T = Record<string, string>>(handler: AuthenticatedRoute
       }
 
       const resolvedParams = context?.params
-        ? (context.params instanceof Promise ? await context.params : context.params)
+        ? await context.params
         : ({} as T);
 
       return handler(request, {

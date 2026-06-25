@@ -1,0 +1,73 @@
+{
+  "Dashboard": {
+    "welcome": "Velkommen tilbage{name} 👋",
+    "description": "Her er hvad der sker på din LinkedIn, dit indhold og din opsøgende aktivitet i dag.",
+    "newPost": "Nyt opslag",
+    "discoverViral": "Opdag virale opslag"
+  },
+  "Topbar": {
+    "searchPlaceholder": "Søg efter opslag, emner, kampagner...",
+    "profile": "Profil",
+    "workspace": "Arbejdsområde",
+    "billing": "Fakturering",
+    "signOut": "Log ud"
+  },
+  "Auth": {
+    "login": {
+      "title": "Velkommen tilbage",
+      "description": "Log ind på dit Reachvo-arbejdsområde.",
+      "emailLabel": "Arbejds-e-mail",
+      "emailPlaceholder": "navn@firma.dk",
+      "sendCode": "Send login-kode",
+      "sendingCode": "Sender kode...",
+      "orContinueWith": "Eller fortsæt med",
+      "newToReachvo": "Ny hos Reachvo?",
+      "createAccount": "Opret en konto",
+      "enterCode": "Indtast kode",
+      "codeSent": "Vi har sendt en bekræftelseskode til {email}.",
+      "verificationCode": "Bekræftelseskode",
+      "codeLengthError": "Bekræftelseskoden skal være mellem 6 og 8 cifre.",
+      "verifying": "Bekræfter...",
+      "verifyAndSignIn": "Bekræft og log ind",
+      "resendCode": "Send koden igen",
+      "changeEmail": "Skift e-mail"
+    },
+    "signup": {
+      "title": "Begynd at vokse i dag",
+      "description": "Gratis plan for altid. Intet kreditkort påkrævet.",
+      "fullNameLabel": "Fulde navn",
+      "fullNamePlaceholder": "Alex Welsh",
+      "emailLabel": "Arbejds-e-mail",
+      "emailPlaceholder": "navn@firma.dk",
+      "createAccount": "Opret konto",
+      "creating": "Opretter...",
+      "orContinueWith": "Eller fortsæt med",
+      "alreadyHaveAccount": "Har du allerede en konto?",
+      "signIn": "Log ind",
+      "enterCode": "Indtast kode",
+      "codeSent": "Vi har sendt en bekræftelseskode til {email}.",
+      "verificationCode": "Bekræftelseskode",
+      "codeLengthError": "Bekræftelseskoden skal være mellem 6 og 8 cifre.",
+      "verifying": "Bekræfter...",
+      "verifyAndCreateAccount": "Bekræft og opret konto",
+      "resendCode": "Send koden igen",
+      "changeEmail": "Skift e-mail"
+    },
+    "passwordless": {
+      "title": "Reachvo er adgangskodefrit",
+      "description": "For at maksimere kontosikkerheden bruger Reachvo ikke adgangskoder. Du kan logge ind med en sikker engangskode sendt direkte til din arbejds-e-mail.",
+      "goToLogin": "Gå til login"
+    },
+    "verifyEmail": {
+      "title": "Tjek din indbakke",
+      "description": "Vi har sendt et bekræftelseslink til din e-mail. Klik på det for at aktivere dit arbejdsområde.",
+      "backToSignIn": "Tilbage til login"
+    },
+    "layout": {
+      "agreeText": "Ved at fortsætte accepterer du vores",
+      "terms": "Vilkår",
+      "and": "og",
+      "privacy": "Fortrolighedspolitik"
+    }
+  }
+}

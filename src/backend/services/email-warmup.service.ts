@@ -550,7 +550,7 @@ export class EmailWarmupService {
 
           if (!trackingId) continue;
 
-          let thread = await WarmupModel.getThreadByTrackingId(trackingId);
+          const thread = await WarmupModel.getThreadByTrackingId(trackingId);
 
           const isSpam = full.data.labelIds?.includes('SPAM');
           if (isSpam) {

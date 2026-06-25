@@ -44,8 +44,8 @@ export function AppTopbar() {
 
   const currentLocale = (params.locale as string) || "en";
 
-  const handleLocaleChange = (newLocale: "en" | "nl") => {
-    router.replace(pathname, { locale: newLocale });
+  const handleLocaleChange = (newLocale: string) => {
+    router.replace(pathname, { locale: newLocale as any });
   };
 
   const handleSignOut = async () => {
@@ -67,6 +67,22 @@ export function AppTopbar() {
   const displayEmail = user?.email || "user@reachvo.com";
   const initials = getInitials(user?.fullName, user?.email);
 
+  const languages = [
+    { code: "en", label: "English" },
+    { code: "da", label: "Dansk" },
+    { code: "de", label: "Deutsch" },
+    { code: "es", label: "Español" },
+    { code: "fi", label: "Suomi" },
+    { code: "fr-CA", label: "Français (Canada)" },
+    { code: "fr", label: "Français (France)" },
+    { code: "it", label: "Italiano" },
+    { code: "nl", label: "Nederlands" },
+    { code: "no", label: "Norsk" },
+    { code: "pt-BR", label: "Português (Brasil)" },
+    { code: "pt", label: "Português (Portugal)" },
+    { code: "sv", label: "Svenska" },
+  ];
+
   return (
     <header className="sticky top-0 z-30 flex h-14 items-center gap-2 border-b border-border/60 bg-background/80 px-3 backdrop-blur-xl">
       <SidebarTrigger />
@@ -85,19 +101,16 @@ export function AppTopbar() {
               <span className="sr-only">Language</span>
             </Button>
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-32">
-            <DropdownMenuItem
-              onClick={() => handleLocaleChange("en")}
-              className={currentLocale === "en" ? "font-semibold bg-accent" : ""}
-            >
-              English
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              onClick={() => handleLocaleChange("nl")}
-              className={currentLocale === "nl" ? "font-semibold bg-accent" : ""}
-            >
-              Nederlands
-            </DropdownMenuItem>
+          <DropdownMenuContent align="end" className="max-h-80 overflow-y-auto w-48">
+            {languages.map((lang) => (
+              <DropdownMenuItem
+                key={lang.code}
+                onClick={() => handleLocaleChange(lang.code)}
+                className={currentLocale === lang.code ? "font-semibold bg-accent" : ""}
+              >
+                {lang.label}
+              </DropdownMenuItem>
+            ))}
           </DropdownMenuContent>
         </DropdownMenu>
         <ThemeToggle />

@@ -22,6 +22,17 @@ const competitorSchema = z.object({
 
 type CompetitorFormValues = z.infer<typeof competitorSchema>;
 
+function createCompetitor(name: string) {
+  return {
+    id: `c_${Date.now()}`,
+    name,
+    followers: 1000 + Math.floor(Math.random() * 50000),
+    growth: parseFloat((Math.random() * 10).toFixed(1)),
+    posts: 5 + Math.floor(Math.random() * 20),
+    engagement: parseFloat((2 + Math.random() * 8).toFixed(1)),
+  };
+}
+
 export default function LinkedInCompetitorsPage() {
   const [competitors, setCompetitors] = useState(initialCompetitors);
   const [isDialogOpen, setIsDialogOpen] = useState(false);
@@ -44,14 +55,7 @@ export default function LinkedInCompetitorsPage() {
       // Simulate calling server API to add competitor (tenant-isolated in active workspace)
       await new Promise((resolve) => setTimeout(resolve, 800));
       
-      const newCompetitor = {
-        id: `c_${Date.now()}`,
-        name: data.name,
-        followers: 1000 + Math.floor(Math.random() * 50000),
-        growth: parseFloat((Math.random() * 10).toFixed(1)),
-        posts: 5 + Math.floor(Math.random() * 20),
-        engagement: parseFloat((2 + Math.random() * 8).toFixed(1)),
-      };
+      const newCompetitor = createCompetitor(data.name);
 
       setCompetitors((prev) => [newCompetitor, ...prev]);
       toast.success(`${data.name} added to competitor tracker (audit logged)`);

@@ -245,7 +245,7 @@ export class CampaignModel {
       // Pass 1: Upsert all steps to get concrete IDs (ignoring parent relation)
       for (let index = 0; index < steps.length; index++) {
         const step = steps[index];
-        let realId = (step.tempId && !step.tempId.toString().startsWith('step_')) ? step.tempId : step.id;
+        const realId = (step.tempId && !step.tempId.toString().startsWith('step_')) ? step.tempId : step.id;
 
         const stepData = {
           campaignId,
@@ -461,7 +461,7 @@ export class CampaignModel {
     const start = parseTime(startHour);
     const end = parseTime(endHour);
 
-    let current = new Date(startTime);
+    const current = new Date(startTime);
     let attempts = 0;
 
     while (attempts < 5000) {
@@ -888,7 +888,7 @@ export class CampaignModel {
       }
     });
 
-    let totalRecipients = contacts.length;
+    const totalRecipients = contacts.length;
     let sentTotal = 0;
     let repliedTotal = 0;
     let openedTotal = 0;

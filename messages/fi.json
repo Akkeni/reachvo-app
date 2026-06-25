@@ -1,0 +1,73 @@
+{
+  "Dashboard": {
+    "welcome": "Tervetuloa takaisin{name} 👋",
+    "description": "Tässä on yhteenveto siitä, mitä LinkedInissäsi, sisällössäsi ja kampanjoissasi tapahtuu tänään.",
+    "newPost": "Uusi julkaisu",
+    "discoverViral": "Löydä viraalit julkaisut"
+  },
+  "Topbar": {
+    "searchPlaceholder": "Etsi julkaisuja, prospekteja, kampanjoita...",
+    "profile": "Profiili",
+    "workspace": "Työtila",
+    "billing": "Laskutus",
+    "signOut": "Kirjaudu ulos"
+  },
+  "Auth": {
+    "login": {
+      "title": "Tervetuloa takaisin",
+      "description": "Kirjaudu sisään Reachvo-työtilaasi.",
+      "emailLabel": "Työsähköposti",
+      "emailPlaceholder": "nimi@yritys.com",
+      "sendCode": "Lähetä kirjautumiskoodi",
+      "sendingCode": "Lähetetään koodia...",
+      "orContinueWith": "Tai jatka palvelulla",
+      "newToReachvo": "Uusi Reachvossa?",
+      "createAccount": "Luo tili",
+      "enterCode": "Syötä koodi",
+      "codeSent": "Lähetimme vahvistuskoodin osoitteeseen {email}.",
+      "verificationCode": "Vahvistuskoodi",
+      "codeLengthError": "Vahvistuskoodin on oltava 6–8 numeroa pitkä.",
+      "verifying": "Vahvistetaan...",
+      "verifyAndSignIn": "Vahvista ja kirjaudu sisään",
+      "resendCode": "Lähetä koodi uudelleen",
+      "changeEmail": "Vaihda sähköposti"
+    },
+    "signup": {
+      "title": "Aloita kasvu tänään",
+      "description": "Ikuisesti ilmainen tila. Luottokorttia ei tarvita.",
+      "fullNameLabel": "Koko nimi",
+      "fullNamePlaceholder": "Alex Welsh",
+      "emailLabel": "Työsähköposti",
+      "emailPlaceholder": "nimi@yritys.com",
+      "createAccount": "Luo tili",
+      "creating": "Luodaan...",
+      "orContinueWith": "Tai jatka palvelulla",
+      "alreadyHaveAccount": "Onko sinulla jo tili?",
+      "signIn": "Kirjaudu sisään",
+      "enterCode": "Syötä koodi",
+      "codeSent": "Lähetimme vahvistuskoodin osoitteeseen {email}.",
+      "verificationCode": "Vahvistuskoodi",
+      "codeLengthError": "Vahvistuskoodin on oltava 6–8 numeroa pitkä.",
+      "verifying": "Vahvistetaan...",
+      "verifyAndCreateAccount": "Vahvista ja luo tili",
+      "resendCode": "Lähetä koodi uudelleen",
+      "changeEmail": "Vaihda sähköposti"
+    },
+    "passwordless": {
+      "title": "Reachvo toimii ilman salasanaa",
+      "description": "Tilisi turvallisuuden maksimoimiseksi Reachvo ei käytä salasanoja. Voit kirjautua sisään suojatulla kertakoodilla, joka lähetetään suoraan työsähköpostiisi.",
+      "goToLogin": "Siirry kirjautumiseen"
+    },
+    "verifyEmail": {
+      "title": "Tarkista sähköpostisi",
+      "description": "Olemme lähettäneet vahvistuslinkin sähköpostiisi. Klikkaa sitä aktivoidaksesi työtilasi.",
+      "backToSignIn": "Takaisin kirjautumiseen"
+    },
+    "layout": {
+      "agreeText": "Jatkamalla hyväksyt meidän",
+      "terms": "Käyttöehdot",
+      "and": "ja",
+      "privacy": "Tietosuojaselosteen"
+    }
+  }
+}

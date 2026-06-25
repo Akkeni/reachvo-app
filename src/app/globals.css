@@ -182,3 +182,16 @@
 @utility shadow-glow {
   box-shadow: var(--shadow-glow);
 }
+
+@utility animate-float {
+  animation: float 4s ease-in-out infinite;
+}
+
+@keyframes float {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-4px);
+  }
+}

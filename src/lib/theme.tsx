@@ -13,7 +13,10 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const stored = (typeof window !== "undefined" && localStorage.getItem("reachvo-theme")) as Theme | null;
-    if (stored === "light" || stored === "dark") setTheme(stored);
+    if (stored === "light" || stored === "dark") {
+      const timer = setTimeout(() => setTheme(stored), 0);
+      return () => clearTimeout(timer);
+    }
   }, []);
 
   useEffect(() => {

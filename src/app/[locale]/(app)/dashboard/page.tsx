@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Users, Eye, MessageSquare, ShieldCheck, Sparkles, Plus, ArrowRight } from "lucide-react";
 import { growthSeries, topPosts, campaigns, activity, recommendations } from "@/lib/mock";
-import Link from "next/link";
+import { Link } from "@/i18n/navigation";
 import dynamic from "next/dynamic";
 import { useUser } from "@/hooks/use-user";
 import { useTranslations } from "next-intl";
@@ -33,7 +33,7 @@ export default function DashboardPage() {
               <Link href="/viral">{t("discoverViral")}</Link>
             </Button>
             <Button asChild className="bg-gradient-primary text-primary-foreground">
-              <Link href="/content/generator">
+              <Link href="/social/compose">
                 <Plus className="mr-1 h-4 w-4" /> {t("newPost")}
               </Link>
             </Button>

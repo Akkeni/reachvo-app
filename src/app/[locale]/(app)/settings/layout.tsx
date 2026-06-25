@@ -11,6 +11,7 @@ const tabs = [
   { href: "/settings/accounts", label: "Connected accounts" },
   { href: "/settings/billing", label: "Billing" },
   { href: "/settings/notifications", label: "Notifications" },
+  { href: "/settings/webhooks", label: "Webhooks" },
 ];
 
 export default function SettingsLayout({ children }: { children: React.ReactNode }) {

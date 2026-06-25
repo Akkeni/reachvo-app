@@ -1,0 +1,73 @@
+{
+  "Dashboard": {
+    "welcome": "Bienvenido de nuevo{name} 👋",
+    "description": "Esto es lo que está sucediendo hoy en tu LinkedIn, contenido y campañas.",
+    "newPost": "Nueva publicación",
+    "discoverViral": "Descubrir publicaciones virales"
+  },
+  "Topbar": {
+    "searchPlaceholder": "Buscar publicaciones, prospectos, campañas...",
+    "profile": "Perfil",
+    "workspace": "Espacio de trabajo",
+    "billing": "Facturación",
+    "signOut": "Cerrar sesión"
+  },
+  "Auth": {
+    "login": {
+      "title": "Bienvenido de nuevo",
+      "description": "Inicia sesión en tu espacio de trabajo de Reachvo.",
+      "emailLabel": "Correo electrónico de trabajo",
+      "emailPlaceholder": "nombre@empresa.com",
+      "sendCode": "Enviar código de acceso",
+      "sendingCode": "Enviando código...",
+      "orContinueWith": "O continuar con",
+      "newToReachvo": "¿Nuevo en Reachvo?",
+      "createAccount": "Crear una cuenta",
+      "enterCode": "Introducir código",
+      "codeSent": "Hemos enviado un código de verificación a {email}.",
+      "verificationCode": "Código de verificación",
+      "codeLengthError": "El código de verificación debe tener entre 6 y 8 dígitos.",
+      "verifying": "Verificando...",
+      "verifyAndSignIn": "Verificar e iniciar sesión",
+      "resendCode": "Reenviar código",
+      "changeEmail": "Cambiar correo"
+    },
+    "signup": {
+      "title": "Comienza a crecer hoy",
+      "description": "Plan gratuito para siempre. No se requiere tarjeta de crédito.",
+      "fullNameLabel": "Nombre completo",
+      "fullNamePlaceholder": "Alex Welsh",
+      "emailLabel": "Correo electrónico de trabajo",
+      "emailPlaceholder": "nombre@empresa.com",
+      "createAccount": "Crear cuenta",
+      "creating": "Creando...",
+      "orContinueWith": "O continuar con",
+      "alreadyHaveAccount": "¿Ya tienes una cuenta?",
+      "signIn": "Iniciar sesión",
+      "enterCode": "Introducir código",
+      "codeSent": "Hemos enviado un código de verificación a {email}.",
+      "verificationCode": "Código de verificación",
+      "codeLengthError": "El código de verificación debe tener entre 6 y 8 dígitos.",
+      "verifying": "Verificando...",
+      "verifyAndCreateAccount": "Verificar y crear cuenta",
+      "resendCode": "Reenviar código",
+      "changeEmail": "Cambiar correo"
+    },
+    "passwordless": {
+      "title": "Reachvo no utiliza contraseñas",
+      "description": "Para maximizar la seguridad de la cuenta, Reachvo no utiliza contraseñas. Puedes iniciar sesión con un código único y seguro enviado directamente a tu correo de trabajo.",
+      "goToLogin": "Ir a iniciar sesión"
+    },
+    "verifyEmail": {
+      "title": "Revisa tu bandeja de entrada",
+      "description": "Hemos enviado un enlace de confirmación a tu correo electrónico. Haz clic en él para activar tu espacio de trabajo.",
+      "backToSignIn": "Volver a iniciar sesión"
+    },
+    "layout": {
+      "agreeText": "Al continuar, aceptas nuestras",
+      "terms": "Condiciones",
+      "and": "y",
+      "privacy": "Política de privacidad"
+    }
+  }
+}

@@ -1,7 +1,6 @@
 "use client";
 
-import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { Link, usePathname } from "@/i18n/navigation";
 import {
   Sidebar,
   SidebarContent,
@@ -26,19 +25,40 @@ import {
   BarChart3,
   Settings,
   CreditCard,
+  Rocket,
+  Users,
+  Kanban,
+  TrendingUp,
+  MessageSquare,
+  CheckSquare,
+  PenSquare,
+  CalendarDays,
+  FileText,
 } from "lucide-react";
 
 const groups = [
   {
     label: "Overview",
-    items: [{ href: "/dashboard", label: "Dashboard", icon: LayoutDashboard }],
+    items: [
+      { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
+      { href: "/launchpad", label: "Launchpad", icon: Rocket },
+    ],
   },
   {
     label: "Grow",
     items: [
       { href: "/linkedin", label: "LinkedIn Intelligence", icon: Linkedin },
       { href: "/viral", label: "Viral Finder", icon: Flame },
-      { href: "/content/hooks", label: "AI Content", icon: Sparkles },
+    ],
+  },
+  {
+    label: "CRM",
+    items: [
+      { href: "/crm/contacts", label: "Contacts", icon: Users },
+      { href: "/crm/outreach-pipeline", label: "Pipeline", icon: Kanban },
+      { href: "/crm/deals", label: "Deals", icon: TrendingUp },
+      { href: "/crm/inbox", label: "Inbox", icon: MessageSquare },
+      { href: "/crm/tasks", label: "Tasks", icon: CheckSquare },
     ],
   },
   {
@@ -50,8 +70,19 @@ const groups = [
     ],
   },
   {
+    label: "Social Planner",
+    items: [
+      { href: "/social/compose", label: "Content Studio", icon: PenSquare },
+      { href: "/social/calendar", label: "Calendar", icon: CalendarDays },
+    ],
+  },
+  {
     label: "Measure",
-    items: [{ href: "/analytics/growth", label: "Analytics", icon: BarChart3 }],
+    items: [{ href: "/analytics", label: "Analytics", icon: BarChart3 }],
+  },
+  {
+    label: "Reports",
+    items: [{ href: "/reports", label: "Reports", icon: FileText }],
   },
   {
     label: "Account",

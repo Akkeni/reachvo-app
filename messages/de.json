@@ -1,0 +1,73 @@
+{
+  "Dashboard": {
+    "welcome": "Willkommen zurück{name} 👋",
+    "description": "Hier ist, was heute auf LinkedIn, bei Ihren Inhalten und Ihren Kampagnen passiert.",
+    "newPost": "Neuer Beitrag",
+    "discoverViral": "Virale Beiträge entdecken"
+  },
+  "Topbar": {
+    "searchPlaceholder": "Suche nach Beiträgen, Leads, Kampagnen...",
+    "profile": "Profil",
+    "workspace": "Arbeitsbereich",
+    "billing": "Abrechnung",
+    "signOut": "Abmelden"
+  },
+  "Auth": {
+    "login": {
+      "title": "Willkommen zurück",
+      "description": "Melden Sie sich in Ihrem Reachvo-Arbeitsbereich an.",
+      "emailLabel": "Geschäftliche E-Mail",
+      "emailPlaceholder": "name@firma.com",
+      "sendCode": "Anmeldecode senden",
+      "sendingCode": "Code wird gesendet...",
+      "orContinueWith": "Oder fortfahren mit",
+      "newToReachvo": "Neu bei Reachvo?",
+      "createAccount": "Konto erstellen",
+      "enterCode": "Code eingeben",
+      "codeSent": "Wir haben einen Bestätigungscode an {email} gesendet.",
+      "verificationCode": "Bestätigungscode",
+      "codeLengthError": "Der Bestätigungscode muss zwischen 6 und 8 Ziffern lang sein.",
+      "verifying": "Verifizieren...",
+      "verifyAndSignIn": "Bestätigen und anmelden",
+      "resendCode": "Code erneut senden",
+      "changeEmail": "E-Mail ändern"
+    },
+    "signup": {
+      "title": "Beginnen Sie noch heute zu wachsen",
+      "description": "Dauerhaft kostenloser Plan. Keine Kreditkarte erforderlich.",
+      "fullNameLabel": "Vollständiger Name",
+      "fullNamePlaceholder": "Alex Welsh",
+      "emailLabel": "Geschäftliche E-Mail",
+      "emailPlaceholder": "name@firma.com",
+      "createAccount": "Konto erstellen",
+      "creating": "Wird erstellt...",
+      "orContinueWith": "Oder fortfahren mit",
+      "alreadyHaveAccount": "Haben Sie bereits ein Konto?",
+      "signIn": "Anmelden",
+      "enterCode": "Code eingeben",
+      "codeSent": "Wir haben einen Bestätigungscode an {email} gesendet.",
+      "verificationCode": "Bestätigungscode",
+      "codeLengthError": "Der Bestätigungscode muss zwischen 6 og 8 Ziffern lang sein.",
+      "verifying": "Verifizieren...",
+      "verifyAndCreateAccount": "Bestätigen und Konto erstellen",
+      "resendCode": "Code erneut senden",
+      "changeEmail": "E-Mail ändern"
+    },
+    "passwordless": {
+      "title": "Reachvo ist passwortlos",
+      "description": "Um die Kontosicherheit zu maximieren, verwendet Reachvo keine Passwörter. Sie können sich mit einem sicheren Einmalcode anmelden, der direkt an Ihre geschäftliche E-Mail-Adresse gesendet wird.",
+      "goToLogin": "Zur Anmeldung"
+    },
+    "verifyEmail": {
+      "title": "Überprüfen Sie Ihren Posteingang",
+      "description": "Wir haben einen Bestätigungslink an Ihre E-Mail-Adresse gesendet. Klicken Sie darauf, um Ihren Arbeitsbereich zu aktivieren.",
+      "backToSignIn": "Zurück zur Anmeldung"
+    },
+    "layout": {
+      "agreeText": "Mit der Fortsetzung stimmen Sie unseren",
+      "terms": "Nutzungsbedingungen",
+      "and": "und der",
+      "privacy": "Datenschutzerklärung zu"
+    }
+  }
+}

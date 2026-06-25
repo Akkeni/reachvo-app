@@ -1,7 +1,6 @@
 "use client";
 
-import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { Link, usePathname } from "@/i18n/navigation";
 import { PageHeader } from "@/components/app/page-header";
 import { Button } from "@/components/ui/button";
 import { Plus } from "lucide-react";
@@ -15,6 +14,12 @@ const tabs = [
 
 export default function OutreachLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
+  const isNewCampaign = pathname === "/outreach/campaigns/new" || pathname.includes("/campaigns/new");
+
+  if (isNewCampaign) {
+    return <div className="py-2">{children}</div>;
+  }
+
   return (
     <div className="space-y-6">
       <PageHeader

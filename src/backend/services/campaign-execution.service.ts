@@ -73,7 +73,7 @@ export class CampaignExecutionService {
     const startHour = parseInt((entry.start_time || '09:00:00').split(':')[0]);
     const endHour = parseInt((entry.end_time || '17:00:00').split(':')[0]);
 
-    let current = new Date(startTime);
+    const current = new Date(startTime);
     let attempts = 0;
 
     while (attempts < 5000) {

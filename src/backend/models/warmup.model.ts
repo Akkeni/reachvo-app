@@ -460,9 +460,9 @@ export class WarmupModel {
       select: { status: true, isSpam: true },
     });
 
-    let count = logs.length;
-    let replied = logs.filter((l) => l.status === 'replied').length;
-    let spam = logs.filter((l) => l.isSpam).length;
+    const count = logs.length;
+    const replied = logs.filter((l) => l.status === 'replied').length;
+    const spam = logs.filter((l) => l.isSpam).length;
 
     return { count, replied, spam };
   }
@@ -479,9 +479,9 @@ export class WarmupModel {
       select: { status: true, isSpam: true },
     });
 
-    let count = logs.length;
-    let replied = logs.filter((l) => l.status === 'replied').length;
-    let spam = logs.filter((l) => l.isSpam).length;
+    const count = logs.length;
+    const replied = logs.filter((l) => l.status === 'replied').length;
+    const spam = logs.filter((l) => l.isSpam).length;
 
     return { count, replied, spam };
   }
@@ -531,9 +531,9 @@ export class WarmupModel {
       select: { status: true, isSpam: true },
     });
 
-    let count = logs.length;
-    let replied = logs.filter((l) => l.status === 'replied').length;
-    let spam = logs.filter((l) => l.isSpam).length;
+    const count = logs.length;
+    const replied = logs.filter((l) => l.status === 'replied').length;
+    const spam = logs.filter((l) => l.isSpam).length;
 
     return { count, replied, spam };
   }

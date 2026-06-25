@@ -3,13 +3,13 @@ import { createServerClient } from '@supabase/ssr'
 import createMiddleware from 'next-intl/middleware';
 
 const intlMiddleware = createMiddleware({
-  locales: ['en', 'nl'],
+  locales: ['en', 'nl', 'da', 'de', 'es', 'fi', 'fr', 'fr-CA', 'it', 'no', 'pt', 'pt-BR', 'sv'],
   defaultLocale: 'en'
 });
 
 export async function middleware(request: NextRequest) {
   const path = request.nextUrl.pathname;
-  const pathWithoutLocale = path.replace(/^\/(en|nl)/, "") || "/";
+  const pathWithoutLocale = path.replace(/^\/(en|nl|da|de|es|fi|fr|fr-CA|it|no|pt|pt-BR|sv)/, "") || "/";
   const isApiRoute = path.startsWith("/api") || pathWithoutLocale.startsWith("/api");
 
   // Execute next-intl routing middleware first to initialize response headers and locale mapping, bypassing API routes
@@ -40,7 +40,27 @@ export async function middleware(request: NextRequest) {
   const PUBLIC_PREFIXES = ['/api/auth'];
   const isPublicApi = PUBLIC_PREFIXES.some(prefix => pathWithoutLocale.startsWith(prefix));
 
-  const isProtectedPath = pathWithoutLocale.startsWith('/dashboard') || (pathWithoutLocale.startsWith('/api') && !isPublicApi);
+  const PUBLIC_PAGE_PREFIXES = [
+    '/',
+    '/login',
+    '/register',
+    '/about',
+    '/blog',
+    '/contact',
+    '/features',
+    '/integrations',
+    '/pricing',
+    '/privacy',
+    '/terms',
+  ];
+
+  const isPublicPage =
+    pathWithoutLocale === "/" ||
+    PUBLIC_PAGE_PREFIXES.some(prefix =>
+      prefix !== "/" && (pathWithoutLocale === prefix || pathWithoutLocale.startsWith(prefix + "/"))
+    );
+
+  const isProtectedPath = (!isPublicPage && !pathWithoutLocale.startsWith('/api')) || (pathWithoutLocale.startsWith('/api') && !isPublicApi);
 
   if (isProtectedPath) {
     if (!user) {

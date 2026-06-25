@@ -10,7 +10,6 @@ function useRecharts() {
 
   useEffect(() => {
     if (rechartsCache) {
-      setRecharts(rechartsCache);
       return;
     }
 
@@ -32,7 +31,8 @@ export function MiniArea({ data, dataKey = "value", color = "var(--primary)" }: 
   const [mounted, setMounted] = useState(false);
 
   useEffect(() => {
-    setMounted(true);
+    const timer = setTimeout(() => setMounted(true), 0);
+    return () => clearTimeout(timer);
   }, []);
 
   if (!mounted || !rc) {
@@ -61,7 +61,8 @@ export function LineSeries({ data, keys }: { data: any[]; keys: { key: string; c
   const [mounted, setMounted] = useState(false);
 
   useEffect(() => {
-    setMounted(true);
+    const timer = setTimeout(() => setMounted(true), 0);
+    return () => clearTimeout(timer);
   }, []);
 
   if (!mounted || !rc) {
@@ -96,7 +97,8 @@ export function AreaSeries({ data, dataKey, color = "var(--primary)", label }: {
   const [mounted, setMounted] = useState(false);
 
   useEffect(() => {
-    setMounted(true);
+    const timer = setTimeout(() => setMounted(true), 0);
+    return () => clearTimeout(timer);
   }, []);
 
   if (!mounted || !rc) {
@@ -135,7 +137,8 @@ export function BarSeries({ data, keys }: { data: any[]; keys: { key: string; co
   const [mounted, setMounted] = useState(false);
 
   useEffect(() => {
-    setMounted(true);
+    const timer = setTimeout(() => setMounted(true), 0);
+    return () => clearTimeout(timer);
   }, []);
 
   if (!mounted || !rc) {
@@ -170,7 +173,8 @@ export function Donut({ data, colors }: { data: { name: string; value: number }[
   const [mounted, setMounted] = useState(false);
 
   useEffect(() => {
-    setMounted(true);
+    const timer = setTimeout(() => setMounted(true), 0);
+    return () => clearTimeout(timer);
   }, []);
 
   if (!mounted || !rc) {

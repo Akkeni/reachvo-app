@@ -1,0 +1,73 @@
+{
+  "Dashboard": {
+    "welcome": "Välkommen tillbaka{name} 👋",
+    "description": "Här är vad som händer på din LinkedIn, ditt innehåll och dina kampanjer idag.",
+    "newPost": "Nytt inlägg",
+    "discoverViral": "Upptäck virala inlägg"
+  },
+  "Topbar": {
+    "searchPlaceholder": "Sök efter inlägg, prospekt, kampanjer...",
+    "profile": "Profil",
+    "workspace": "Arbetsyta",
+    "billing": "Fakturering",
+    "signOut": "Logga ut"
+  },
+  "Auth": {
+    "login": {
+      "title": "Välkommen tillbaka",
+      "description": "Logga in på din Reachvo-arbetsyta.",
+      "emailLabel": "Arbetse-post",
+      "emailPlaceholder": "namn@foretag.se",
+      "sendCode": "Skicka inloggningskod",
+      "sendingCode": "Skickar kod...",
+      "orContinueWith": "Eller fortsätt med",
+      "newToReachvo": "Ny på Reachvo?",
+      "createAccount": "Skapa ett konto",
+      "enterCode": "Ange kod",
+      "codeSent": "Vi har skickat en verifieringskod till {email}.",
+      "verificationCode": "Verifieringskod",
+      "codeLengthError": "Verifieringskoden måste vara mellan 6 och 8 siffror.",
+      "verifying": "Verifierar...",
+      "verifyAndSignIn": "Verifiera och logga in",
+      "resendCode": "Skicka koden igen",
+      "changeEmail": "Ändra e-post"
+    },
+    "signup": {
+      "title": "Börja växa idag",
+      "description": "Gratis plan för alltid. Inget kreditkort krävs.",
+      "fullNameLabel": "Fullständigt namn",
+      "fullNamePlaceholder": "Alex Welsh",
+      "emailLabel": "Arbetse-post",
+      "emailPlaceholder": "namn@foretag.se",
+      "createAccount": "Skapa konto",
+      "creating": "Skapar...",
+      "orContinueWith": "Eller fortsätt med",
+      "alreadyHaveAccount": "Har du redan ett konto?",
+      "signIn": "Logga in",
+      "enterCode": "Ange kod",
+      "codeSent": "Vi har skickat en verifieringskod till {email}.",
+      "verificationCode": "Verifieringskod",
+      "codeLengthError": "Verifieringskoden måste vara mellan 6 och 8 siffror.",
+      "verifying": "Verifierar...",
+      "verifyAndCreateAccount": "Verifiera och skapa konto",
+      "resendCode": "Skicka koden igen",
+      "changeEmail": "Ändra e-post"
+    },
+    "passwordless": {
+      "title": "Reachvo är lösenordsfritt",
+      "description": "För att maximera kontosäkerheten använder Reachvo inte lösenord. Du kan logga in med en säker engångskod som skickas direkt till din arbetse-post.",
+      "goToLogin": "Gå till inloggning"
+    },
+    "verifyEmail": {
+      "title": "Kontrollera din inkorg",
+      "description": "Vi har skickat en bekräftelselänk till din e-post. Klicka på den för att aktivera din arbetsyta.",
+      "backToSignIn": "Tillbaka till inloggning"
+    },
+    "layout": {
+      "agreeText": "Genom att fortsätta godkänner du våra",
+      "terms": "Användarvillkor",
+      "and": "och vår",
+      "privacy": "Integritetspolicy"
+    }
+  }
+}

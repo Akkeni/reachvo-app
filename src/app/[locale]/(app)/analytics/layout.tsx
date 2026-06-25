@@ -1,16 +1,18 @@
 "use client";
 
-import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { Link, usePathname } from "@/i18n/navigation";
 import { PageHeader } from "@/components/app/page-header";
 import { Button } from "@/components/ui/button";
 import { Download, Calendar } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 const tabs = [
+  { href: "/analytics", label: "Overview" },
   { href: "/analytics/growth", label: "Growth" },
   { href: "/analytics/content", label: "Content" },
+  { href: "/analytics/social", label: "Social Posts" },
   { href: "/analytics/campaigns", label: "Campaigns" },
+  { href: "/analytics/outreach", label: "Outreach" },
 ];
 
 export default function AnalyticsLayout({ children }: { children: React.ReactNode }) {
@@ -40,7 +42,9 @@ export default function AnalyticsLayout({ children }: { children: React.ReactNod
       />
       <nav className="flex gap-1 border-b border-border/60">
         {tabs.map((t) => {
-          const active = pathname === t.href || pathname.startsWith(t.href + "/");
+          const active = t.href === "/analytics"
+            ? pathname === "/analytics"
+            : pathname === t.href || pathname.startsWith(t.href + "/");
           return (
             <Link
               key={t.href}
