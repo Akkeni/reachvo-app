@@ -9,24 +9,26 @@ import {
   Network,
   Plus,
   Star,
+  Eye,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
-
-const TEMPLATES = [
-  { id: "lite", name: "Lite prospecting", channels: ["LinkedIn"], desc: "Light-touch invite + 1 follow-up" },
-  { id: "balanced", name: "Balanced outreach", channels: ["LinkedIn", "Email"], desc: "Connect, message, email follow-up" },
-  { id: "intensive", name: "Intensive targeting", channels: ["LinkedIn", "Email"], desc: "Multi-touch across 14 days" },
-  { id: "csuite", name: "C-Suite path", channels: ["LinkedIn"], desc: "Executive-grade slow sequence" },
-  { id: "recruit", name: "Recruit talents", channels: ["LinkedIn"], desc: "Sourcing & follow-up cadence" },
-  { id: "engage", name: "Engage with network", channels: ["LinkedIn"], desc: "Re-warm dormant connections" },
-  { id: "founder", name: "Founder intro", channels: ["LinkedIn", "Email"], desc: "Short, founder-to-founder" },
-  { id: "event", name: "Event follow-up", channels: ["Email"], desc: "Post-event nurture sequence" },
-];
+import { CAMPAIGN_TEMPLATES } from "@/lib/templates-data";
+import { TemplatePreviewModal } from "./template-preview-modal";
+import { SeqStep, getVisualDetails } from "./sequence-step/node-types";
 
 export function TemplateStep({ templateId, onPick }: { templateId: string | null; onPick: (id: string) => void }) {
   const [tab, setTab] = useState<"pre" | "saved" | "custom">("pre");
   const [filter, setFilter] = useState<"all" | "generate" | "recruit" | "connect" | "engage">("all");
+  
+  // State for preview modal
+  const [previewTemplate, setPreviewTemplate] = useState<{ name: string; steps: SeqStep[] } | null>(null);
+
+  // Filter templates
+  const filteredTemplates = CAMPAIGN_TEMPLATES.filter((t) => {
+    if (filter === "all") return true;
+    return t.category === filter;
+  });
 
   return (
     <div className="space-y-5">
@@ -40,7 +42,7 @@ export function TemplateStep({ templateId, onPick }: { templateId: string | null
             <button
               key={t}
               onClick={() => setTab(t)}
-              className={cn("rounded-md px-3 py-1.5 transition-colors", tab === t ? "bg-background shadow-sm font-medium" : "text-muted-foreground")}
+              className={cn("rounded-md px-3 py-1.5 transition-colors cursor-pointer", tab === t ? "bg-background shadow-sm font-medium text-foreground" : "text-muted-foreground")}
             >
               {t === "pre" ? "Pre-built" : t === "saved" ? "Saved" : "Custom"}
             </button>
@@ -62,8 +64,8 @@ export function TemplateStep({ templateId, onPick }: { templateId: string | null
                 key={f.id}
                 onClick={() => setFilter(f.id as typeof filter)}
                 className={cn(
-                  "inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors",
-                  filter === f.id ? "border-primary/60 bg-primary/10 text-primary" : "border-border/60 text-muted-foreground hover:text-foreground"
+                  "inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer",
+                  filter === f.id ? "border-primary/60 bg-primary/10 text-primary" : "border-border/60 text-muted-foreground hover:text-foreground hover:bg-muted/50"
                 )}
               >
                 <f.icon className="h-3.5 w-3.5" />
@@ -76,7 +78,7 @@ export function TemplateStep({ templateId, onPick }: { templateId: string | null
             <button
               onClick={() => onPick("custom")}
               className={cn(
-                "group flex flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-border/70 bg-muted/10 p-6 text-center transition-colors hover:border-primary/60 hover:bg-primary/5",
+                "group flex flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-border/70 bg-muted/10 p-6 text-center transition-colors hover:border-primary/60 hover:bg-primary/5 cursor-pointer",
                 templateId === "custom" && "border-primary/60 bg-primary/5"
               )}
             >
@@ -87,24 +89,24 @@ export function TemplateStep({ templateId, onPick }: { templateId: string | null
               <div className="text-xs text-muted-foreground">Build your own from scratch</div>
             </button>
 
-            {TEMPLATES.map((t) => {
+            {filteredTemplates.map((t) => {
               const active = templateId === t.id;
               return (
-                <button
+                <div
                   key={t.id}
                   onClick={() => onPick(t.id)}
                   className={cn(
-                    "group flex flex-col rounded-xl border border-border/60 bg-card p-4 text-left transition-colors hover:border-primary/40",
+                    "group relative flex flex-col rounded-xl border border-border/60 bg-card p-4 text-left transition-colors hover:border-primary/40 cursor-pointer select-none",
                     active && "border-primary/70 ring-1 ring-primary/40"
                   )}
                 >
-                  <div className="mb-3 flex gap-1.5">
+                  <div className="mb-3 flex gap-1.5 flex-wrap">
                     {t.channels.map((c) => (
                       <Badge
                         key={c}
                         variant="outline"
                         className={cn(
-                          "text-[10px]",
+                          "text-[10px] pointer-events-none",
                           c === "LinkedIn" ? "border-sky-500/40 text-sky-500" : "border-orange-500/40 text-orange-500"
                         )}
                       >
@@ -112,10 +114,30 @@ export function TemplateStep({ templateId, onPick }: { templateId: string | null
                       </Badge>
                     ))}
                   </div>
-                  <MiniSequencePreview />
-                  <div className="mt-3 text-sm font-semibold">{t.name}</div>
-                  <div className="mt-0.5 text-xs text-muted-foreground">{t.desc}</div>
-                </button>
+
+                  {/* Flow Chart Preview Window with Hover Action */}
+                  <div className="relative group/preview w-full">
+                    <MiniSequencePreview steps={t.steps} />
+                    
+                    {/* Hover Button Overlay */}
+                    <div className="absolute inset-0 bg-background/40 dark:bg-background/60 backdrop-blur-[1px] opacity-0 group-hover/preview:opacity-100 transition-opacity flex items-center justify-center rounded-lg">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setPreviewTemplate({ name: t.name, steps: t.steps });
+                        }}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-primary text-primary-foreground font-semibold text-xs rounded-lg shadow-elegant hover:scale-105 transition-transform duration-100 cursor-pointer"
+                      >
+                        <Eye className="h-3.5 w-3.5" />
+                        Preview template
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="mt-3 text-sm font-semibold text-foreground line-clamp-1">{t.name}</div>
+                  <div className="mt-0.5 text-xs text-muted-foreground line-clamp-2 leading-relaxed">{t.desc}</div>
+                </div>
               );
             })}
           </div>
@@ -133,7 +155,7 @@ export function TemplateStep({ templateId, onPick }: { templateId: string | null
       {tab === "custom" && (
         <button
           onClick={() => onPick("custom")}
-          className="grid w-full place-items-center rounded-xl border-2 border-dashed border-border/70 bg-muted/10 py-16 text-center transition-colors hover:border-primary/60"
+          className="grid w-full place-items-center rounded-xl border-2 border-dashed border-border/70 bg-muted/10 py-16 text-center transition-colors hover:border-primary/60 cursor-pointer"
         >
           <span className="grid h-12 w-12 place-items-center rounded-full bg-gradient-primary text-primary-foreground">
             <Plus className="h-6 w-6" />
@@ -142,19 +164,74 @@ export function TemplateStep({ templateId, onPick }: { templateId: string | null
           <div className="text-xs text-muted-foreground">A blank canvas to design your own sequence</div>
         </button>
       )}
+
+      {/* Full zoomable/pannable flowchart preview modal */}
+      <TemplatePreviewModal
+        isOpen={previewTemplate !== null}
+        onClose={() => setPreviewTemplate(null)}
+        templateName={previewTemplate?.name || ""}
+        steps={previewTemplate?.steps || []}
+      />
     </div>
   );
 }
 
-function MiniSequencePreview() {
+function getTopSteps(steps: SeqStep[], max: number = 3): SeqStep[] {
+  const result: SeqStep[] = [];
+  let current = steps.find((s) => s.parent_step_id === null);
+
+  while (current && result.length < max) {
+    result.push(current);
+    if (current.kind === "condition") {
+      let next = steps.find((s) => s.parent_step_id === current!.id && s.branch === "yes");
+      if (!next) {
+        next = steps.find((s) => s.parent_step_id === current!.id && s.branch === "main");
+      }
+      current = next;
+    } else {
+      current = steps.find((s) => s.parent_step_id === current!.id && s.branch === "main");
+    }
+  }
+
+  return result;
+}
+
+function MiniSequencePreview({ steps }: { steps: SeqStep[] }) {
+  const displaySteps = getTopSteps(steps, 3);
+
   return (
-    <div className="flex h-24 flex-col items-center justify-center gap-1 rounded-lg bg-muted/40 p-2 w-full">
-      {["bg-primary/70", "bg-primary/50", "bg-primary/30"].map((b, i) => (
-        <div key={i} className="flex items-center gap-1">
-          <span className={cn("h-1.5 w-12 rounded-full", b)} />
-          {i < 2 && <span className="h-3 w-px bg-border" />}
+    <div className="flex h-36 flex-col justify-between rounded-lg bg-muted/15 border border-border/40 p-3 w-full overflow-hidden select-none">
+      <div className="flex flex-col gap-0.5 w-full">
+        {displaySteps.map((step, idx) => {
+          const checkKind = step.kind === "condition" && step.conditionType ? step.conditionType : step.kind;
+          const meta = getVisualDetails(checkKind as any);
+          const Icon = meta.icon;
+
+          return (
+            <div key={step.id} className="w-full flex flex-col">
+              <div className="flex items-center gap-2 w-full text-left">
+                <span className={cn("grid h-6 w-6 shrink-0 place-items-center rounded-md text-[11px]", meta.bg)}>
+                  <Icon className="h-3.5 w-3.5" />
+                </span>
+                <span className="text-[11px] font-semibold text-foreground truncate flex-1">
+                  {step.label || meta.label}
+                </span>
+              </div>
+              {idx < displaySteps.length - 1 && (
+                <div className="flex w-6 justify-center my-0.5">
+                  <div className="w-px h-2 bg-border/60" />
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+
+      {steps.length > 3 && (
+        <div className="text-[9px] text-muted-foreground font-semibold bg-muted/40 px-2 py-0.5 rounded border border-border/40 w-fit mt-1">
+          + {steps.length - 3} more steps
         </div>
-      ))}
+      )}
     </div>
   );
 }

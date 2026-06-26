@@ -1611,6 +1611,19 @@ export class CampaignModel {
       }
     });
   }
+
+  static async checkContactInCampaigns(workspaceId: string, linkedinUrl: string) {
+    const count = await prisma.campaignContact.count({
+      where: {
+        workspaceId,
+        contact: {
+          linkedinUrl,
+          deletedAt: null
+        }
+      }
+    });
+    return count > 0;
+  }
 }
 
 

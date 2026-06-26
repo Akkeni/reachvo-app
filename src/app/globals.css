@@ -164,6 +164,56 @@
   }
 }
 
+/* ─── Global Scrollbar Styling ──────────────────────────────────────────── */
+/* WebKit (Chrome, Edge, Safari) */
+::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb {
+  background: oklch(0.82 0.01 270);
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background-clip: padding-box;
+  transition: background 0.2s ease;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: oklch(0.68 0.14 280);
+  background-clip: padding-box;
+}
+
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+/* Dark mode – WebKit */
+.dark ::-webkit-scrollbar-thumb {
+  background: oklch(0.35 0.025 270);
+  background-clip: padding-box;
+}
+
+.dark ::-webkit-scrollbar-thumb:hover {
+  background: oklch(0.55 0.16 285);
+  background-clip: padding-box;
+}
+
+/* Firefox */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: oklch(0.82 0.01 270) transparent;
+}
+
+.dark * {
+  scrollbar-color: oklch(0.35 0.025 270) transparent;
+}
+
 @utility text-gradient {
   background: var(--gradient-primary);
   -webkit-background-clip: text;
@@ -194,4 +244,18 @@
   50% {
     transform: translateY(-4px);
   }
+}
+
+/* Ensure list formatting renders properly in ContentEditable (resets Tailwind styles) */
+[contenteditable] ul {
+  list-style-type: disc !important;
+  padding-left: 1.25rem !important;
+  margin-top: 0.5rem !important;
+  margin-bottom: 0.5rem !important;
+}
+[contenteditable] ol {
+  list-style-type: decimal !important;
+  padding-left: 1.25rem !important;
+  margin-top: 0.5rem !important;
+  margin-bottom: 0.5rem !important;
 }

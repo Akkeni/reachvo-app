@@ -197,4 +197,10 @@ export class ConnectionModel {
       data
     });
   }
+
+  static async getConnectedLinkedInAccount(workspaceId: string, userId: string) {
+    return prisma.userLinkedInAccount.findFirst({
+      where: { workspaceId, userId, status: 'connected' }
+    });
+  }
 }

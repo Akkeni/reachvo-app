@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import {
   ZoomIn,
   ZoomOut,
@@ -28,6 +28,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
+import { toast } from "sonner";
 import {
   StepKind,
   SeqStep,
@@ -36,6 +37,9 @@ import {
   CONDITION_OPERATORS,
 } from "./node-types";
 import { RenderSequenceFlow } from "./canvas-flow";
+import { PersonalizationDropdown, RecordingTriggerMenu } from "./dropdown-menus";
+import { CustomRichTextEditor } from "./rich-text-editor";
+import { MediaRecordingHUD } from "./recording-hud";
 
 import {
   findStep,
@@ -63,6 +67,22 @@ import {
 import { restrictToVerticalAxis } from "@dnd-kit/modifiers";
 
 
+if (typeof window !== "undefined" && window.performance && window.performance.measure) {
+  const originalMeasure = window.performance.measure;
+  window.performance.measure = function (
+    measureName: string,
+    startMark?: string | PerformanceMeasureOptions,
+    endMark?: string
+  ): any {
+    try {
+      return originalMeasure.call(window.performance, measureName, startMark as any, endMark);
+    } catch (e) {
+      // Suppress Next.js Turbopack HMR timing crashes
+    }
+  };
+}
+
+
 function generateStepId() {
   return `s_${Date.now()}`;
 }
@@ -79,6 +99,232 @@ export function SequenceStep({
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [activeSelectorTab, setActiveSelectorTab] = useState<"steps" | "conditions">("steps");
 
+  // Connected Accounts
+  const [emailsList, setEmailsList] = useState<{ id: string; email: string }[]>([]);
+  const [linkedinList, setLinkedinList] = useState<{ id: string; fullName: string }[]>([]);
+  const [loadingAccounts, setLoadingAccounts] = useState<boolean>(false);
+
+  // Native Recording HUD State
+  const MAX_RECORDING_SECONDS = 15;
+  const [isRecording, setIsRecording] = useState<boolean>(false);
+  const [isPaused, setIsPaused] = useState<boolean>(false);
+  const [recordingType, setRecordingType] = useState<"audio" | "video" | "screen" | null>(null);
+  const [recordingTime, setRecordingTime] = useState<number>(0);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const [streamRef, setStreamRef] = useState<MediaStream | null>(null);
+  // Hold a ref to chunks so onstop can always see the latest array
+  const recordingChunksRef = useRef<Blob[]>([]);
+  const autoStopTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    async function loadAccounts() {
+      setLoadingAccounts(true);
+      try {
+        const [resEmail, resLinkedin] = await Promise.all([
+          fetch("/api/connections/email").then((r) => r.json()),
+          fetch("/api/connections/linkedin").then((r) => r.json()),
+        ]);
+        if (resEmail && resEmail.success) {
+          setEmailsList(resEmail.data || []);
+        }
+        if (resLinkedin && resLinkedin.success) {
+          setLinkedinList(resLinkedin.data || []);
+        }
+      } catch (err) {
+        console.error("Failed to load connections accounts:", err);
+      } finally {
+        setLoadingAccounts(false);
+      }
+    }
+    loadAccounts();
+  }, []);
+
+  // Tick timer only when actively recording (not paused)
+  useEffect(() => {
+    let interval: any = null;
+    if (isRecording && !isPaused) {
+      interval = setInterval(() => {
+        setRecordingTime((t) => {
+          const next = t + 1;
+          if (next >= MAX_RECORDING_SECONDS) {
+            if (mediaRecorderRef.current && mediaRecorderRef.current.state !== "inactive") {
+              mediaRecorderRef.current.stop();
+              toast.info("Max recording time reached.");
+            }
+            clearInterval(interval);
+            return MAX_RECORDING_SECONDS;
+          }
+          return next;
+        });
+      }, 1000);
+    }
+    if (!isRecording) {
+      setRecordingTime(0);
+    }
+    return () => {
+      if (interval) clearInterval(interval);
+    };
+  }, [isRecording, isPaused]);
+
+  async function handleStartRecording(type: "audio" | "video" | "screen") {
+    try {
+      // Request mic permission first for audio/video
+      if (type === "audio") {
+        const perm = await navigator.permissions.query({ name: "microphone" as PermissionName });
+        if (perm.state === "denied") {
+          toast.error("Microphone access denied. Please allow microphone access in your browser settings.");
+          return;
+        }
+      }
+
+      let stream: MediaStream;
+      if (type === "audio") {
+        stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+      } else if (type === "video") {
+        stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: true });
+      } else {
+        stream = await navigator.mediaDevices.getDisplayMedia({ audio: true, video: true });
+      }
+
+      recordingChunksRef.current = [];
+
+      // Pick best available MIME type for smaller file size
+      const mimeType = type === "audio"
+        ? (MediaRecorder.isTypeSupported("audio/webm;codecs=opus") ? "audio/webm;codecs=opus" : "audio/webm")
+        : (MediaRecorder.isTypeSupported("video/webm;codecs=vp9") ? "video/webm;codecs=vp9" : "video/webm");
+
+      const recorder = new MediaRecorder(stream, { mimeType });
+
+      recorder.ondataavailable = (e) => {
+        if (e.data && e.data.size > 0) {
+          recordingChunksRef.current.push(e.data);
+        }
+      };
+
+      recorder.onstop = () => {
+        const chunks = recordingChunksRef.current;
+        if (chunks.length === 0) {
+          stream.getTracks().forEach((track) => track.stop());
+          return;
+        }
+        const blob = new Blob(chunks, { type: mimeType });
+        const reader = new FileReader();
+        reader.onloadend = () => {
+          const base64data = reader.result as string;
+          const ext = type === "audio" ? "webm" : "webm";
+          const name = `${type}_recording_${Date.now()}.${ext}`;
+          const step = sequence.find((s) => s.id === selectedId);
+          if (step) {
+            const MAX_FILE_BYTES = 10 * 1024 * 1024;   // 10 MB per file
+            const MAX_TOTAL_BYTES = 25 * 1024 * 1024;  // 25 MB total
+
+            const currentAttachments = step.config_data?.attachments || [];
+            const currentTotal = currentAttachments.reduce(
+              (sum: number, a: any) => sum + (a.size || 0), 0
+            );
+
+            if (blob.size > MAX_FILE_BYTES) {
+              toast.error(
+                `Recording is ${(blob.size / 1024 / 1024).toFixed(1)} MB — exceeds the 10 MB per-file limit. Please record a shorter clip.`
+              );
+              return;
+            }
+
+            if (currentTotal + blob.size > MAX_TOTAL_BYTES) {
+              const remainingMB = ((MAX_TOTAL_BYTES - currentTotal) / 1024 / 1024).toFixed(1);
+              toast.error(
+                `Recording would exceed the 25 MB total attachment limit. You have ${remainingMB} MB remaining.`
+              );
+              return;
+            }
+
+            const newAttachment = { name, data: base64data, size: blob.size, type: blob.type };
+            handleUpdateStepConfig(step.id, "attachments", [...currentAttachments, newAttachment]);
+            toast.success(`${type.charAt(0).toUpperCase() + type.slice(1)} recording saved (${(blob.size / 1024 / 1024).toFixed(2)} MB)`);
+          } else {
+            toast.error("No step selected to attach recording. Please select a step first.");
+          }
+        };
+        reader.readAsDataURL(blob);
+        stream.getTracks().forEach((track) => track.stop());
+
+        setIsRecording(false);
+        setIsPaused(false);
+        setRecordingType(null);
+      };
+
+      mediaRecorderRef.current = recorder;
+      setStreamRef(stream);
+      setIsPaused(false);
+      setIsRecording(true);
+      setRecordingType(type);
+      // Collect data every 250ms for lower memory usage
+      recorder.start(250);
+      toast.info(`🎙️ Recording started — ${MAX_RECORDING_SECONDS}s max`);
+
+    } catch (err: any) {
+      console.error(err);
+      if (err.name === "NotAllowedError" || err.name === "PermissionDeniedError") {
+        toast.error("Microphone permission denied. Please allow access in your browser settings.");
+      } else {
+        toast.error(`Recording failed: ${err.message || "Browser not supported."}`);
+      }
+    }
+  }
+
+  function handleStopRecording() {
+    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== "inactive") {
+      mediaRecorderRef.current.stop();
+    } else {
+      setIsRecording(false);
+      setIsPaused(false);
+      setRecordingType(null);
+    }
+  }
+
+  function handlePauseRecording() {
+    if (mediaRecorderRef.current && mediaRecorderRef.current.state === "recording") {
+      mediaRecorderRef.current.pause();
+      setIsPaused(true);
+    }
+  }
+
+  function handleResumeRecording() {
+    if (mediaRecorderRef.current && mediaRecorderRef.current.state === "paused") {
+      mediaRecorderRef.current.resume();
+      setIsPaused(false);
+    }
+  }
+
+  function handleCancelRecording() {
+    recordingChunksRef.current = []; // discard chunks so onstop saves nothing
+    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== "inactive") {
+      // Override onstop to skip saving
+      mediaRecorderRef.current.onstop = null;
+      mediaRecorderRef.current.stop();
+    }
+    if (streamRef) {
+      streamRef.getTracks().forEach((track) => track.stop());
+    }
+    setIsRecording(false);
+    setIsPaused(false);
+    setRecordingType(null);
+    toast.info("Recording discarded.");
+  }
+
+  function handleUpdateStepConfig(stepId: string, fieldName: string, value: any) {
+    const step = sequence.find((s) => s.id === stepId);
+    if (!step) return;
+    const currentConfig = step.config_data || {};
+    const updatedConfig = {
+      ...currentConfig,
+      [fieldName]: value,
+    };
+    handleUpdateStep(stepId, {
+      config_data: updatedConfig,
+    });
+  }
+
   // Zoom, Pan, Maximize state
   const [zoom, setZoom] = useState<number>(1.0);
   const [panX, setPanX] = useState<number>(0);
@@ -87,6 +333,48 @@ export function SequenceStep({
   const [isPanning, setIsPanning] = useState<boolean>(false);
   const [dragStart, setDragStart] = useState({ x: 0, y: 0 });
   const [isExpanded, setIsExpanded] = useState<boolean>(false);
+
+  // Collapse fullscreen mode when Escape is pressed
+  useEffect(() => {
+    if (!isExpanded) return;
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setIsExpanded(false);
+      }
+    };
+    document.addEventListener("keydown", handleEsc);
+    return () => document.removeEventListener("keydown", handleEsc);
+  }, [isExpanded]);
+
+  // Resizable inspector sidebar state
+  const [inspectorWidth, setInspectorWidth] = useState<number>(460);
+  const [isResizing, setIsResizing] = useState<boolean>(false);
+
+  const handleMouseDownResize = (e: React.MouseEvent) => {
+    e.preventDefault();
+    setIsResizing(true);
+    const startX = e.clientX;
+    const startWidth = inspectorWidth;
+
+    const handleMouseMove = (moveEvent: MouseEvent) => {
+      const deltaX = moveEvent.clientX - startX;
+      // Since inspector is on the right, moving left (negative delta) increases its width
+      const newWidth = startWidth - deltaX;
+      // Constraint inspector width between 320px and 700px
+      setInspectorWidth(Math.max(320, Math.min(700, newWidth)));
+    };
+
+    const handleMouseUp = () => {
+      setIsResizing(false);
+      document.removeEventListener("mousemove", handleMouseMove);
+      document.removeEventListener("mouseup", handleMouseUp);
+      document.body.style.cursor = "";
+    };
+
+    document.addEventListener("mousemove", handleMouseMove);
+    document.addEventListener("mouseup", handleMouseUp);
+    document.body.style.cursor = "col-resize";
+  };
 
   // Step selector dialog state
   const [isAddStepOpen, setIsAddStepOpen] = useState<boolean>(false);
@@ -349,6 +637,301 @@ export function SequenceStep({
     }
   }
 
+  function renderDynamicFields(step: SeqStep) {
+    const stepType = stepTypes.find(
+      (t) => t.typeName === (step.kind === "condition" ? step.conditionType : step.kind)
+    );
+    const fields = stepType?.fieldsSchema || [];
+
+    if (fields.length === 0) {
+      const meta = getVisualDetails(step.kind);
+      const Icon = meta.icon;
+      return (
+        <div className="rounded-lg border border-border/60 bg-muted/40 p-4 text-xs text-muted-foreground mt-2 leading-relaxed">
+          <div className="flex items-center gap-2 mb-2">
+            <span className={cn("grid h-6 w-6 shrink-0 place-items-center rounded-md", meta.bg)}>
+              <Icon className="h-3.5 w-3.5" />
+            </span>
+            <span className="font-bold text-foreground text-sm">
+              {stepType?.displayName || step.label || "Step Info"}
+            </span>
+          </div>
+          <p>{stepType?.description || "This step runs automatically in the background without custom template fields."}</p>
+        </div>
+      );
+    }
+
+    return (
+      <div className="space-y-4 pt-2 border-t border-border/40">
+        {fields.map((field: any) => {
+          const val = step.config_data?.[field.name] ?? field.default ?? "";
+
+          return (
+            <div key={field.name} className="space-y-1.5">
+              <Label className="text-sm font-semibold flex justify-between items-center text-foreground">
+                <span>
+                  {field.label}
+                  {field.required && <span className="text-red-500 ml-1">*</span>}
+                </span>
+              </Label>
+
+              {renderFieldInput(step, field, val)}
+            </div>
+          );
+        })}
+      </div>
+    );
+  }
+
+  function renderFieldInput(step: SeqStep, field: any, val: any) {
+    switch (field.type) {
+      case "select": {
+        if (field.name === "sender_id") {
+          const isLinkedIn = step.kind.startsWith("linkedin_");
+          const list = isLinkedIn ? linkedinList : emailsList;
+          const listEmpty = list.length === 0;
+
+          return (
+            <div className="space-y-1">
+              <Select
+                value={val}
+                onValueChange={(value) => {
+                  if (value === "connect-account") {
+                    window.location.href = "/settings/accounts";
+                    return;
+                  }
+                  handleUpdateStepConfig(step.id, field.name, value);
+                }}
+              >
+                <SelectTrigger className="w-full h-11 text-sm px-4 text-foreground">
+                  <SelectValue placeholder={isLinkedIn ? "Select LinkedIn connection" : "Select Email connection"} />
+                </SelectTrigger>
+                <SelectContent>
+                  {list.map((acc: any) => (
+                    <SelectItem key={acc.id} value={acc.id}>
+                      {isLinkedIn ? acc.fullName : acc.email}
+                    </SelectItem>
+                  ))}
+                  <SelectItem 
+                    value="connect-account" 
+                    className="text-primary focus:bg-primary/5 focus:text-primary font-semibold cursor-pointer mt-1 border-t border-border/40 pt-2"
+                  >
+                    + Connect account
+                  </SelectItem>
+                </SelectContent>
+              </Select>
+              {listEmpty && (
+                <p className="text-xs text-amber-600 dark:text-amber-400">
+                  No connected accounts. <a href="/settings/accounts" className="underline font-semibold hover:text-primary">Connect account</a>
+                </p>
+              )}
+            </div>
+          );
+        }
+
+        if (step.conditionType === "custom_condition" && field.name === "field") {
+          return (
+            <Select
+              value={val || "email"}
+              onValueChange={(value) => {
+                handleUpdateStepConfig(step.id, field.name, value);
+                const op = step.config_data?.operator || "not_empty";
+                const fieldLabel = RECIPIENT_FIELDS.find(f => f.value === value)?.label || value;
+                const opLabel = CONDITION_OPERATORS.find(o => o.value === op)?.label || op;
+                const valueStr = ["equal", "not_equal", "contains"].includes(op) ? ` "${step.config_data?.value || ""}"` : "";
+                handleUpdateStep(step.id, { label: `If recipient ${fieldLabel} ${opLabel}${valueStr}` });
+              }}
+            >
+              <SelectTrigger className="w-full h-11 text-sm px-4 text-foreground">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {RECIPIENT_FIELDS.map(f => (
+                  <SelectItem key={f.value} value={f.value}>{f.label}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          );
+        }
+
+        if (step.conditionType === "custom_condition" && field.name === "operator") {
+          return (
+            <Select
+              value={val || "not_empty"}
+              onValueChange={(value) => {
+                handleUpdateStepConfig(step.id, field.name, value);
+                const fld = step.config_data?.field || "email";
+                const fieldLabel = RECIPIENT_FIELDS.find(f => f.value === fld)?.label || fld;
+                const opLabel = CONDITION_OPERATORS.find(o => o.value === value)?.label || value;
+                const valueStr = ["equal", "not_equal", "contains"].includes(value) ? ` "${step.config_data?.value || ""}"` : "";
+                handleUpdateStep(step.id, { label: `If recipient ${fieldLabel} ${opLabel}${valueStr}` });
+              }}
+            >
+              <SelectTrigger className="w-full h-11 text-sm px-4 text-foreground">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {CONDITION_OPERATORS.map(op => (
+                  <SelectItem key={op.value} value={op.value}>{op.label}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          );
+        }
+
+        const opts = field.options || [];
+        return (
+          <Select
+            value={val}
+            onValueChange={(value) => handleUpdateStepConfig(step.id, field.name, value)}
+          >
+            <SelectTrigger className="w-full h-11 text-sm px-4 text-foreground">
+              <SelectValue placeholder={`Select ${field.label}`} />
+            </SelectTrigger>
+            <SelectContent>
+              {opts.map((opt: any) => {
+                const oVal = typeof opt === "object" ? opt.value : opt;
+                const oLabel = typeof opt === "object" ? opt.label : opt;
+                return (
+                  <SelectItem key={oVal} value={oVal}>
+                    {oLabel}
+                  </SelectItem>
+                );
+              })}
+            </SelectContent>
+          </Select>
+        );
+      }
+
+      case "textarea": {
+        const isLinkedinInvite = step.kind === "linkedin_invitation";
+        const charLimit = 200;
+        const charCount = typeof val === "string" ? val.length : 0;
+        const overLimit = charCount > charLimit;
+
+        return (
+          <div className="space-y-1.5">
+            {isLinkedinInvite && (
+              <div className="flex items-center gap-2 mb-2">
+                <input
+                  type="checkbox"
+                  id={`include-note-${step.id}`}
+                  checked={step.config_data?.include_note !== false}
+                  onChange={(e) => handleUpdateStepConfig(step.id, "include_note", e.target.checked)}
+                  className="rounded border-border text-primary focus:ring-primary h-4 w-4"
+                />
+                <Label htmlFor={`include-note-${step.id}`} className="text-xs font-semibold cursor-pointer text-foreground">
+                  Include a personal note
+                </Label>
+              </div>
+            )}
+
+            {(!isLinkedinInvite || step.config_data?.include_note !== false) && (
+              <>
+                <Textarea
+                  rows={6}
+                  value={val}
+                  onChange={(e) => handleUpdateStepConfig(step.id, field.name, e.target.value)}
+                  className={cn(
+                    "text-sm p-4 min-h-[120px] focus-visible:ring-1 text-foreground",
+                    overLimit && "border-destructive focus-visible:ring-destructive focus-visible:border-destructive"
+                  )}
+                  placeholder={field.placeholder || "Enter message..."}
+                />
+                <div className="flex justify-between items-center mt-1">
+                  <div className="flex gap-2">
+                    <PersonalizationDropdown
+                      onSelect={(tag) => {
+                        handleUpdateStepConfig(step.id, field.name, (val + tag));
+                      }}
+                    />
+                    <RecordingTriggerMenu onStartRecording={handleStartRecording} />
+                  </div>
+
+                  {isLinkedinInvite && (
+                    <span className={cn("text-xs font-medium", overLimit ? "text-destructive" : "text-muted-foreground")}>
+                      {charCount} / {charLimit}
+                    </span>
+                  )}
+                </div>
+              </>
+            )}
+          </div>
+        );
+      }
+
+      case "rich_text": {
+        return (
+          <CustomRichTextEditor
+            value={val}
+            onChange={(html) => handleUpdateStepConfig(step.id, field.name, html)}
+            attachments={step.config_data?.attachments || []}
+            onUpdateAttachments={(files) => handleUpdateStepConfig(step.id, "attachments", files)}
+            onStartRecording={handleStartRecording}
+          />
+        );
+      }
+
+      case "number": {
+        return (
+          <Input
+            type="number"
+            value={val}
+            onChange={(e) => handleUpdateStepConfig(step.id, field.name, Number(e.target.value))}
+            className="h-11 text-sm px-4 text-foreground"
+          />
+        );
+      }
+
+      case "time": {
+        return (
+          <Input
+            type="time"
+            value={val}
+            onChange={(e) => handleUpdateStepConfig(step.id, field.name, e.target.value)}
+            className="h-11 text-sm px-4 text-foreground"
+          />
+        );
+      }
+
+      case "text":
+      default: {
+        const isCustomValue = step.conditionType === "custom_condition" && field.name === "value";
+
+        return (
+          <div className="space-y-1">
+            <Input
+              type="text"
+              value={val}
+              onChange={(e) => {
+                const value = e.target.value;
+                handleUpdateStepConfig(step.id, field.name, value);
+                if (isCustomValue) {
+                  const fld = step.config_data?.field || "email";
+                  const op = step.config_data?.operator || "equal";
+                  const fieldLabel = RECIPIENT_FIELDS.find(f => f.value === fld)?.label || fld;
+                  const opLabel = CONDITION_OPERATORS.find(o => o.value === op)?.label || op;
+                  handleUpdateStep(step.id, { label: `If recipient ${fieldLabel} ${opLabel} "${value}"` });
+                }
+              }}
+              className="h-11 text-sm px-4 text-foreground"
+              placeholder={field.placeholder || ""}
+            />
+            {field.name === "subject" && (
+              <div className="flex gap-2 mt-1">
+                <PersonalizationDropdown
+                  onSelect={(tag) => {
+                    handleUpdateStepConfig(step.id, field.name, (val + tag));
+                  }}
+                />
+              </div>
+            )}
+          </div>
+        );
+      }
+    }
+  }
+
   return (
     <div className="space-y-5">
       <div>
@@ -360,10 +943,10 @@ export function SequenceStep({
 
       <div
         className={cn(
-          "grid gap-5 transition-all duration-300",
+          "transition-all duration-300 gap-5 lg:flex lg:flex-row lg:items-stretch w-full",
           isExpanded
-            ? "fixed inset-0 z-50 bg-background p-6 grid-cols-1 lg:grid-cols-[1fr_420px]"
-            : "grid-cols-1 lg:grid-cols-[1fr_420px]"
+            ? "fixed inset-0 z-50 bg-background p-6 h-screen overflow-hidden"
+            : ""
         )}
       >
         {/* Canvas Area */}
@@ -374,7 +957,7 @@ export function SequenceStep({
           onMouseLeave={handleMouseUp}
           onWheel={handleWheel}
           className={cn(
-            "relative overflow-hidden rounded-xl border border-border/60 bg-muted/10 p-6 min-h-[500px] flex items-start justify-center",
+            "relative overflow-hidden rounded-xl border border-border/60 bg-muted/10 p-6 min-h-[500px] flex items-start justify-center flex-1 min-w-0 w-full",
             isPanningMode ? "cursor-grab active:cursor-grabbing" : "",
             isExpanded ? "h-full" : "h-[600px]"
           )}
@@ -479,122 +1062,57 @@ export function SequenceStep({
           </div>
         </div>
 
+        {/* Resizable Divider */}
+        <div
+          onMouseDown={handleMouseDownResize}
+          className={cn(
+            "hidden lg:flex w-0.5 hover:w-2 bg-border/40 hover:bg-primary/50 cursor-col-resize transition-all self-stretch items-center justify-center relative select-none rounded z-10 mx-[-7.5px]",
+            isResizing && "bg-primary/60 w-2"
+          )}
+          title="Drag to resize inspector"
+        >
+          <div className="absolute flex flex-col gap-1 items-center justify-center">
+            <span className="w-1 h-1 rounded-full bg-muted-foreground/60" />
+            <span className="w-1 h-1 rounded-full bg-muted-foreground/60" />
+            <span className="w-1 h-1 rounded-full bg-muted-foreground/60" />
+          </div>
+        </div>
+
         {/* Inspector Sidebar */}
-        <aside className="space-y-4">
-          <div className="rounded-xl border border-border/60 p-5 bg-background shadow-sm">
-            <div className="mb-4 text-xs font-bold uppercase tracking-wide text-muted-foreground flex items-center gap-1.5 border-b border-border/50 pb-2">
+        <aside
+          className={cn("space-y-4 shrink-0", isExpanded ? "h-full overflow-hidden" : "h-[600px]")}
+          style={{ width: inspectorWidth }}
+        >
+          <div
+            className={cn(
+              "rounded-xl border border-border/60 p-5 bg-background shadow-sm flex flex-col h-full"
+            )}
+          >
+            <div className="mb-4 text-xs font-bold uppercase tracking-wide text-muted-foreground flex items-center gap-1.5 border-b border-border/50 pb-2 shrink-0">
               <span>Inspector</span>
             </div>
             {!selectedStep ? (
               <p className="text-sm text-muted-foreground">Select a step on the canvas to edit it.</p>
-            ) : selectedStep.kind === "condition" ? (
-              selectedStep.conditionType === "custom_condition" ? (
-                <div className="space-y-4">
-                  <div className="space-y-2">
-                    <Label className="text-sm font-semibold">Select field</Label>
-                    <Select
-                      value={selectedStep.field || "email"}
-                      onValueChange={(val) => {
-                        const fieldLabel = RECIPIENT_FIELDS.find(f => f.value === val)?.label || val;
-                        const opLabel = CONDITION_OPERATORS.find(op => op.value === (selectedStep.operator || "not_empty"))?.label || "not empty";
-                        const valueStr = ["equal", "not_equal", "contains"].includes(selectedStep.operator || "not_empty") ? ` "${selectedStep.value || ""}"` : "";
-                        handleUpdateStep(selectedStep.id, {
-                          field: val,
-                          label: `If recipient ${fieldLabel} ${opLabel}${valueStr}`
-                        });
-                      }}
-                    >
-                      <SelectTrigger className="w-full h-11 text-sm px-4">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {RECIPIENT_FIELDS.map(f => (
-                          <SelectItem key={f.value} value={f.value}>{f.label}</SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-
-                  <div className="space-y-2">
-                    <Label className="text-sm font-semibold">Condition</Label>
-                    <Select
-                      value={selectedStep.operator || "not_empty"}
-                      onValueChange={(val) => {
-                        const fieldLabel = RECIPIENT_FIELDS.find(f => f.value === (selectedStep.field || "email"))?.label || (selectedStep.field || "email");
-                        const opLabel = CONDITION_OPERATORS.find(op => op.value === val)?.label || val;
-                        const valueStr = ["equal", "not_equal", "contains"].includes(val) ? ` "${selectedStep.value || ""}"` : "";
-                        handleUpdateStep(selectedStep.id, {
-                          operator: val,
-                          label: `If recipient ${fieldLabel} ${opLabel}${valueStr}`
-                        });
-                      }}
-                    >
-                      <SelectTrigger className="w-full h-11 text-sm px-4">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {CONDITION_OPERATORS.map(op => (
-                          <SelectItem key={op.value} value={op.value}>{op.label}</SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-
-                  {["equal", "not_equal", "contains"].includes(selectedStep.operator || "not_empty") && (
-                    <div className="space-y-2">
-                      <Label className="text-sm font-semibold">Value</Label>
-                      <Input
-                        className="h-11 text-sm px-4"
-                        placeholder="Enter value..."
-                        value={selectedStep.value || ""}
-                        onChange={(e) => {
-                          const val = e.target.value;
-                          const fieldLabel = RECIPIENT_FIELDS.find(f => f.value === (selectedStep.field || "email"))?.label || (selectedStep.field || "email");
-                          const opLabel = CONDITION_OPERATORS.find(op => op.value === (selectedStep.operator || "equal"))?.label || "equals";
-                          handleUpdateStep(selectedStep.id, {
-                            value: val,
-                            label: `If recipient ${fieldLabel} ${opLabel} "${val}"`
-                          });
-                        }}
-                      />
-                    </div>
-                  )}
-                </div>
-              ) : (
-                <div className="space-y-3">
-                  <Label className="text-sm font-semibold">Condition Type</Label>
-                  <Input
-                    className="h-11 text-sm px-4 bg-muted/30 cursor-not-allowed"
-                    disabled
-                    value={selectedStep.label || "Branching Condition"}
-                  />
-                  <div className="rounded-lg border border-border/60 bg-muted/40 p-4 text-xs text-muted-foreground mt-2 leading-relaxed">
-                    <div className="mb-1 font-bold text-foreground text-sm">
-                      {selectedStep.label || "Branching Condition"}
-                    </div>
-                    Checks if the contact meets this criteria before continuing the sequence flow.
-                  </div>
-                </div>
-              )
             ) : (
-              <div className="space-y-4">
-                <div className="space-y-4">
+              <div className="space-y-4 flex-1 overflow-y-auto pl-3 pr-3">
+                <div className="space-y-2">
+                  <Label className="text-sm font-semibold text-foreground">Label</Label>
+                  <Input
+                    className="h-11 text-sm px-4 text-foreground"
+                    value={selectedStep.label ?? ""}
+                    onChange={(e) => handleUpdateStep(selectedStep.id, { label: e.target.value })}
+                  />
+                </div>
+
+                {selectedStep.kind !== "condition" && (
                   <div className="space-y-2">
-                    <Label className="text-sm font-semibold">Label</Label>
-                    <Input
-                      className="h-11 text-sm px-4"
-                      value={selectedStep.label ?? ""}
-                      onChange={(e) => handleUpdateStep(selectedStep.id, { label: e.target.value })}
-                    />
-                  </div>
-                  <div className="space-y-2">
-                    <Label className="text-sm font-semibold">Wait Time</Label>
+                    <Label className="text-sm font-semibold text-foreground">Wait Time</Label>
                     <div className="grid grid-cols-[1fr_120px] gap-2">
                       <Input
                         type="number"
                         min={0}
                         max={60}
-                        className="h-11 text-sm px-4"
+                        className="h-11 text-sm px-4 text-foreground"
                         value={selectedStep.delayDays ?? 0}
                         onChange={(e) => handleUpdateStep(selectedStep.id, { delayDays: Number(e.target.value) })}
                       />
@@ -604,7 +1122,7 @@ export function SequenceStep({
                           handleUpdateStep(selectedStep.id, { delayUnit: val })
                         }
                       >
-                        <SelectTrigger className="h-11 text-sm px-3">
+                        <SelectTrigger className="h-11 text-sm px-3 text-foreground">
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
@@ -615,32 +1133,10 @@ export function SequenceStep({
                       </Select>
                     </div>
                   </div>
-                </div>
-                {selectedStep.kind === "email" && (
-                  <div className="space-y-2">
-                    <Label className="text-sm font-semibold">Email Subject (optional)</Label>
-                    <Input
-                      className="h-11 text-sm px-4"
-                      placeholder="Quick question about {{company}}"
-                      value={selectedStep.subject ?? ""}
-                      onChange={(e) => handleUpdateStep(selectedStep.id, { subject: e.target.value })}
-                    />
-                  </div>
                 )}
-                {(selectedStep.kind === "linkedin_message" ||
-                  selectedStep.kind === "email" ||
-                  selectedStep.kind === "linkedin_invitation") && (
-                  <div className="space-y-2">
-                    <Label className="text-sm font-semibold">Message body</Label>
-                    <Textarea
-                      rows={8}
-                      className="text-sm p-4 min-h-[180px]"
-                      placeholder="Hi {{firstName}}, …"
-                      value={selectedStep.note ?? ""}
-                      onChange={(e) => handleUpdateStep(selectedStep.id, { note: e.target.value })}
-                    />
-                  </div>
-                )}
+
+                {/* Dynamic Configuration Fields */}
+                {renderDynamicFields(selectedStep)}
               </div>
             )}
           </div>
@@ -929,6 +1425,18 @@ export function SequenceStep({
           )}
         </DialogContent>
       </Dialog>
+
+      {/* Floating Media Recording HUD */}
+      <MediaRecordingHUD
+        isRecording={isRecording}
+        isPaused={isPaused}
+        recordingType={recordingType}
+        recordingTime={recordingTime}
+        onStop={handleStopRecording}
+        onCancel={handleCancelRecording}
+        onPause={handlePauseRecording}
+        onResume={handleResumeRecording}
+      />
     </div>
   );
 }

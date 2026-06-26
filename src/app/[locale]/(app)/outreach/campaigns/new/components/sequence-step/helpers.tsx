@@ -40,6 +40,7 @@ export function copyStep(steps: SeqStep[], tempId: string): SeqStep[] {
     ...original,
     id: newId,
     label: original.label ? `${original.label} (Copy)` : undefined,
+    config_data: original.config_data ? JSON.parse(JSON.stringify(original.config_data)) : undefined,
   };
 
   const next = [...steps];

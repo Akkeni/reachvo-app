@@ -570,6 +570,60 @@ export class UnipileService {
     return { success: true, data: response };
   }
 
+  static async performClassicSearchFromUrl(params: { accountId: string; url: string; query?: { limit?: number; offset?: number } }) {
+    const { linkedin } = this.getClient();
+    return linkedin.performClassicSearchFromUrl({
+      path: { account_id: params.accountId },
+      body: { url: params.url },
+      query: params.query,
+    });
+  }
+
+  static async performSalesSearchFromUrl(params: { accountId: string; url: string; query?: { limit?: number; offset?: number } }) {
+    const { linkedin } = this.getClient();
+    return linkedin.performSalesSearchFromUrl({
+      path: { account_id: params.accountId },
+      body: { url: params.url },
+      query: params.query,
+    });
+  }
+
+  static async performRecruiterSearchFromUrl(params: { accountId: string; url: string; query?: { limit?: number; cursor?: string } }) {
+    const { linkedin } = this.getClient();
+    return linkedin.performRecruiterSearchFromUrl({
+      path: { account_id: params.accountId },
+      body: { url: params.url },
+      query: params.query,
+    });
+  }
+
+  static async getUserRelations(params: { accountId: string; userId: string; query?: { limit?: number; cursor?: string } }) {
+    const { users } = this.getClient();
+    return users.getUserRelations({
+      path: { account_id: params.accountId, user_id: params.userId },
+      query: params.query,
+    });
+  }
+
+  static async proxyRequest(params: { accountId: string; method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'; url: string }) {
+    const { linkedin } = this.getClient();
+    return linkedin.proxyRequest({
+      path: { account_id: params.accountId },
+      body: {
+        method: params.method,
+        url: params.url,
+      },
+    });
+  }
+
+  static async getPostCommentsList(params: { accountId: string; postId: string; query?: { limit?: number; cursor?: string } }) {
+    const { posts } = this.getClient();
+    return posts.getPostCommentsList({
+      path: { account_id: params.accountId, post_id: params.postId },
+      query: params.query,
+    });
+  }
+
   /**
    * Syncs Unipile account statuses against locally stored LinkedIn accounts.
    * Uses a lazy import to avoid circular dependency with CampaignModel.

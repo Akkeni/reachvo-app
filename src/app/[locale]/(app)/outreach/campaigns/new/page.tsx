@@ -43,6 +43,7 @@ import { TemplateStep } from "./components/template-step";
 import { SettingsStep } from "./components/settings-step";
 import { SequenceStep } from "./components/sequence-step";
 import type { SeqStep } from "./components/sequence-step/node-types";
+import { CAMPAIGN_TEMPLATES } from "@/lib/templates-data";
 
 // DEFAULT_SEQUENCE — uses valid StepKind values that match DB typeName directly
 const DEFAULT_SEQUENCE: SeqStep[] = [
@@ -53,24 +54,30 @@ const DEFAULT_SEQUENCE: SeqStep[] = [
     branch: "main",
     parent_step_id: null,
     delayDays: 0,
+    config_data: {},
   },
   {
     id: "s2",
     kind: "linkedin_invitation",
     label: "Send invite",
-    note: "Hi {{firstName}}, loved your recent post on {{topic}}.",
     branch: "main",
     parent_step_id: "s1",
     delayDays: 1,
+    config_data: {
+      message: "Hi {{firstName}}, loved your recent post on {{topic}}.",
+      include_note: true,
+    },
   },
   {
     id: "s3",
     kind: "linkedin_message",
     label: "Send message",
-    note: "Thanks for connecting! Quick thought…",
     branch: "main",
     parent_step_id: "s2",
     delayDays: 3,
+    config_data: {
+      message: "Thanks for connecting! Quick thought…",
+    },
   },
 ];
 
@@ -106,7 +113,7 @@ export default function NewCampaignWizardPage() {
   // Step 2 leads state
   const [leads, setLeads] = useState<Lead[]>([]);
   const [sourceOpen, setSourceOpen] = useState(false);
-  const [sourceStep, setSourceStep] = useState<1 | 2>(1);
+  const [sourceStep, setSourceStep] = useState<number>(1);
   const [pickedSource, setPickedSource] = useState<string>("search");
   const [sourceUrl, setSourceUrl] = useState("");
   const [maxProfiles, setMaxProfiles] = useState<"max" | "custom">("max");
@@ -126,10 +133,11 @@ export default function NewCampaignWizardPage() {
   const [tz, setTz] = useState("UTC");
   const [trackOpens, setTrackOpens] = useState(true);
   const [trackClicks, setTrackClicks] = useState(true);
+  const [scheduleId, setScheduleId] = useState<string | null>("");
 
   const hasRestored = useRef(false);
 
-  // Load step types from DB on mount
+  // Load step types and default schedule from DB on mount
   useEffect(() => {
     async function loadStepTypes() {
       try {
@@ -142,7 +150,29 @@ export default function NewCampaignWizardPage() {
         console.error("Failed to load step types", e);
       }
     }
+
+    async function loadDefaultSchedule() {
+      try {
+        const res = await fetch("/api/campaigns/schedules/all");
+        const json = await res.json();
+        if (res.ok && json.success) {
+          const data = json.data || [];
+          if (data.length > 0) {
+            const defaultSchedule = data.find((s: any) => s.isDefault) ?? data[0];
+            // Only set if still uninitialized (sentinel value "")
+            setScheduleId((prev) => (prev === "" ? defaultSchedule.id : prev));
+          } else {
+            // No schedules in DB, set to null
+            setScheduleId((prev) => (prev === "" ? null : prev));
+          }
+        }
+      } catch (e) {
+        console.error("Failed to load default schedule", e);
+      }
+    }
+
     loadStepTypes();
+    loadDefaultSchedule();
   }, []);
 
   // Load wizard cache from sessionStorage on mount
@@ -165,6 +195,7 @@ export default function NewCampaignWizardPage() {
         if (parsed.tz) setTz(parsed.tz);
         if (parsed.trackOpens !== undefined) setTrackOpens(parsed.trackOpens);
         if (parsed.trackClicks !== undefined) setTrackClicks(parsed.trackClicks);
+        if (parsed.scheduleId !== undefined) setScheduleId(parsed.scheduleId);
         toast.info("Restored campaign configuration draft from session cache");
       }
     } catch (e) {
@@ -172,24 +203,75 @@ export default function NewCampaignWizardPage() {
     }
   }, [setValue]);
 
-  // Save wizard state to sessionStorage when states change
+  // Save wizard state to sessionStorage when states change.
+  // Attachments contain base64-encoded file data which can be several MB — we
+  // intentionally strip the `data` field before persisting to avoid hitting the
+  // browser's ~5 MB sessionStorage quota.
   useEffect(() => {
-    const draft = {
-      name: nameVal,
-      folder: folderVal,
-      tags: tagsVal,
-      leads,
-      templateId,
-      sequence,
-      schedule,
-      date,
-      time,
-      tz,
-      trackOpens,
-      trackClicks,
-    };
-    sessionStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(draft));
-  }, [nameVal, folderVal, tagsVal, leads, templateId, sequence, schedule, date, time, tz, trackOpens, trackClicks]);
+    try {
+      // Strip base64 data URIs from HTML body content and attachment data fields
+      // before persisting to sessionStorage to stay within the ~5 MB quota.
+      // NOTE: We deliberately avoid regex on large strings — running .replace() with a
+      // greedy regex over a 26 MB base64 blob causes a RangeError (call stack overflow).
+      // Instead we use a safe indexOf scan that never recurses.
+      const MAX_FIELD_CHARS = 200_000; // ~200 KB — anything larger is binary data, not text
+      const PLACEHOLDER = 'src="[inline-media-stripped]"';
+      const stripBase64FromHtml = (html: string): string => {
+        if (html.length > MAX_FIELD_CHARS) return ""; // bail — it's binary, not text
+        // Safe, non-regex scan for data URIs
+        let result = "";
+        let cursor = 0;
+        while (cursor < html.length) {
+          const start = html.indexOf('src="data:', cursor);
+          if (start === -1) { result += html.slice(cursor); break; }
+          const end = html.indexOf('"', start + 10); // find closing quote after src="data:
+          if (end === -1) { result += html.slice(cursor); break; }
+          result += html.slice(cursor, start) + PLACEHOLDER;
+          cursor = end + 1;
+        }
+        return result;
+      };
+
+      const sanitizedSequence = sequence.map((step) => ({
+        ...step,
+        config_data: step.config_data
+          ? {
+              ...step.config_data,
+              // Strip base64 data URIs from all string fields (e.g. email body HTML)
+              ...Object.fromEntries(
+                Object.entries(step.config_data).map(([k, v]) => [
+                  k,
+                  typeof v === "string" ? stripBase64FromHtml(v) : v,
+                ])
+              ),
+              // Strip attachment binary data
+              attachments: (step.config_data.attachments || []).map(
+                ({ data: _omit, ...meta }: { data: string; [key: string]: any }) => meta
+              ),
+            }
+          : step.config_data,
+      }));
+
+      const draft = {
+        name: nameVal,
+        folder: folderVal,
+        tags: tagsVal,
+        leads,
+        templateId,
+        sequence: sanitizedSequence,
+        schedule,
+        date,
+        time,
+        tz,
+        trackOpens,
+        trackClicks,
+        scheduleId,
+      };
+      sessionStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(draft));
+    } catch (e) {
+      console.error("Failed to save campaign wizard draft to sessionStorage:", e);
+    }
+  }, [nameVal, folderVal, tagsVal, leads, templateId, sequence, schedule, date, time, tz, trackOpens, trackClicks, scheduleId]);
 
   function go(dir: 1 | -1) {
     const next = STEPS[Math.min(STEPS.length - 1, Math.max(0, idx + dir))];
@@ -208,7 +290,7 @@ export default function NewCampaignWizardPage() {
   // Only "delay" maps to the DB value "wait"; all others pass through directly.
   function mapStepsToBackend(seq: SeqStep[], stepTypes: any[]): any[] {
     return seq.map((step) => {
-      const dbTypeName: string = step.kind;
+      const dbTypeName: string = step.kind === "condition" && step.conditionType ? step.conditionType : step.kind;
 
       const matchedType = stepTypes.find((t: any) => t.typeName === dbTypeName);
       const stepTypeId = matchedType ? matchedType.id : (stepTypes[0]?.id || "default_id");
@@ -220,11 +302,7 @@ export default function NewCampaignWizardPage() {
         branch: step.branch === "main" ? undefined : step.branch,
         delay_time: step.delayDays || 0,
         delay_unit: step.delayUnit || "days",
-        config_data: {
-          message: step.note || "",
-          subject: step.subject || (step.kind === "email" ? "Outreach" : undefined),
-          conditionType: step.conditionType || undefined,
-        },
+        config_data: step.config_data || {},
       };
     });
   }
@@ -298,6 +376,7 @@ export default function NewCampaignWizardPage() {
             mode: schedule,
             date: date || undefined,
             timezone: tz,
+            schedule_id: scheduleId || undefined,
           }),
         });
         const launchJson = await resLaunch.json();
@@ -328,7 +407,17 @@ export default function NewCampaignWizardPage() {
 
   function applyTemplate(id: string) {
     setTemplateId(id);
-    setSequence(DEFAULT_SEQUENCE);
+    if (id === "custom") {
+      setSequence([]);
+    } else {
+      const found = CAMPAIGN_TEMPLATES.find((t) => t.id === id);
+      if (found) {
+        // Deep clone steps to avoid reference sharing
+        setSequence(JSON.parse(JSON.stringify(found.steps)));
+      } else {
+        setSequence(DEFAULT_SEQUENCE);
+      }
+    }
   }
 
   return (
@@ -340,9 +429,49 @@ export default function NewCampaignWizardPage() {
             Set up a multichannel outreach campaign in a few guided steps.
           </p>
         </div>
-        <Button variant="ghost" size="icon" aria-label="Cancel" onClick={handleCancelWizard}>
-          <X className="h-4 w-4" />
-        </Button>
+        <div className="flex items-center gap-2">
+          {idx > 0 && (
+            <Button variant="outline" size="sm" onClick={() => go(-1)}>
+              <ChevronLeft className="mr-1 h-4 w-4" /> Back
+            </Button>
+          )}
+          {idx < STEPS.length - 1 ? (
+            <Button
+              size="sm"
+              className="bg-gradient-primary text-primary-foreground"
+              disabled={!canAdvance()}
+              onClick={() => go(1)}
+            >
+              Next <ChevronRight className="ml-1 h-4 w-4" />
+            </Button>
+          ) : (
+            <>
+              <Button 
+                variant="outline" 
+                size="sm"
+                disabled={loading}
+                onClick={() => submitCampaign("draft")}
+              >
+                Save as draft
+              </Button>
+              <Button 
+                className="bg-gradient-primary text-primary-foreground" 
+                size="sm"
+                disabled={loading}
+                onClick={() => submitCampaign("launch")}
+              >
+                {loading ? "Launching..." : (
+                  <>
+                    <Sparkles className="mr-1 h-4 w-4" /> Launch campaign
+                  </>
+                )}
+              </Button>
+            </>
+          )}
+          <Button variant="ghost" size="icon" className="h-8 w-8 ml-2" aria-label="Cancel" onClick={handleCancelWizard}>
+            <X className="h-4 w-4" />
+          </Button>
+        </div>
       </header>
 
       <Stepper currentIdx={idx} />
@@ -418,51 +547,12 @@ export default function NewCampaignWizardPage() {
               setTrackClicks={setTrackClicks}
               leadCount={leads.length}
               name={nameVal}
+              scheduleId={scheduleId}
+              setScheduleId={setScheduleId}
             />
           )}
         </CardContent>
       </Card>
-
-      <div className="flex items-center justify-between gap-3">
-        <Button variant="ghost" onClick={handleCancelWizard}>Cancel</Button>
-        <div className="flex items-center gap-2">
-          {idx > 0 && (
-            <Button variant="outline" onClick={() => go(-1)}>
-              <ChevronLeft className="mr-1 h-4 w-4" /> Back
-            </Button>
-          )}
-          {idx < STEPS.length - 1 ? (
-            <Button
-              className="bg-gradient-primary text-primary-foreground"
-              disabled={!canAdvance()}
-              onClick={() => go(1)}
-            >
-              Next <ChevronRight className="ml-1 h-4 w-4" />
-            </Button>
-          ) : (
-            <>
-              <Button 
-                variant="outline" 
-                disabled={loading}
-                onClick={() => submitCampaign("draft")}
-              >
-                Save as draft
-              </Button>
-              <Button 
-                className="bg-gradient-primary text-primary-foreground" 
-                disabled={loading}
-                onClick={() => submitCampaign("launch")}
-              >
-                {loading ? "Launching..." : (
-                  <>
-                    <Sparkles className="mr-1 h-4 w-4" /> Launch campaign
-                  </>
-                )}
-              </Button>
-            </>
-          )}
-        </div>
-      </div>
 
       <LeadSourceDialog
         open={sourceOpen}

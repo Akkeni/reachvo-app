@@ -72,6 +72,7 @@ export type SeqStep = {
   value?: string;
   branch: "main" | "yes" | "no";
   parent_step_id: string | null;
+  config_data?: Record<string, any>;
 };
 
 // Static visual defaults for mapping types
@@ -140,7 +141,7 @@ export function SequenceNode({
   return (
     <div
       className={cn(
-        "group relative flex items-center gap-3 rounded-xl border border-border/60 border-l-4 bg-card px-3 py-2.5 shadow-sm transition-all hover:shadow-md my-1 w-full max-w-md cursor-pointer",
+        "group relative flex items-center gap-3 rounded-xl border border-border/60 border-l-4 bg-card px-3 py-2.5 shadow-sm transition-all hover:shadow-md my-1 w-full max-w-[340px] cursor-pointer",
         meta.color,
         selected && "ring-2 ring-primary ring-offset-2 ring-offset-background"
       )}
@@ -201,7 +202,7 @@ export function ConditionNode({
   return (
     <div
       className={cn(
-        "group relative flex items-center gap-3 rounded-xl border border-border/60 border-l-4 bg-card px-3 py-2.5 shadow-sm transition-all hover:shadow-md my-1 w-full max-w-md cursor-pointer",
+        "group relative flex items-center gap-3 rounded-xl border border-border/60 border-l-4 bg-card px-3 py-2.5 shadow-sm transition-all hover:shadow-md my-1 w-full max-w-[340px] cursor-pointer",
         meta.color,
         selected && "ring-2 ring-primary ring-offset-2 ring-offset-background"
       )}

@@ -103,7 +103,7 @@ function SortableStepNode({
             onInsertBefore();
           }}
           aria-label="Insert step before"
-          className="grid h-6 w-6 place-items-center rounded-full border border-dashed border-primary bg-background text-primary hover:bg-primary/15 transition-all shadow-sm z-10 scale-90 group-hover/sortable:scale-100"
+          className="grid h-6 w-6 place-items-center rounded-full border border-dashed border-primary bg-background text-primary hover:bg-primary/15 transition-all shadow-sm z-10 scale-90 group-hover/sortable:scale-100 cursor-pointer"
         >
           <Plus className="h-3.5 w-3.5" />
         </button>
@@ -221,7 +221,7 @@ export function RenderSequenceFlow({
           type="button"
           onClick={() => onAddStep(parentId, branch, null)}
           aria-label="Add step"
-          className="grid h-6 w-6 place-items-center rounded-full border border-dashed border-primary bg-background text-primary hover:bg-primary/10 transition-colors shadow-sm z-10"
+          className="grid h-6 w-6 place-items-center rounded-full border border-dashed border-primary bg-background text-primary hover:bg-primary/10 transition-colors shadow-sm z-10 cursor-pointer"
         >
           <Plus className="h-3.5 w-3.5" />
         </button>
@@ -255,7 +255,7 @@ export function RenderSequenceFlow({
                 }
               >
                 {(dragAttributes, dragListeners) => (
-                  <div className="relative flex items-center w-full max-w-md">
+                  <div className="relative flex items-center w-full max-w-[340px]">
                     {/* Drag handle for condition steps — outside the card on the left */}
                     <div
                       {...dragAttributes}
@@ -296,10 +296,10 @@ export function RenderSequenceFlow({
                */}
               <div
                 className="flex w-full"
-                style={{ alignItems: "stretch", minWidth: 520 }}
+                style={{ alignItems: "stretch", minWidth: 880 }}
               >
                 {/* YES column (left) */}
-                <div className="flex flex-col items-center" style={{ flex: 1, minWidth: 260 }}>
+                <div className="flex flex-col items-center" style={{ flex: 1, minWidth: 440 }}>
                   <YesCornerTop />
                   <div
                     className="px-3 py-0.5 rounded-full text-[11px] font-bold z-10 border select-none"
@@ -333,7 +333,7 @@ export function RenderSequenceFlow({
                 </div>
 
                 {/* NO column (right) */}
-                <div className="flex flex-col items-center" style={{ flex: 1, minWidth: 260 }}>
+                <div className="flex flex-col items-center" style={{ flex: 1, minWidth: 440 }}>
                   <NoCornerTop />
                   <div
                     className="px-3 py-0.5 rounded-full text-[11px] font-bold z-10 border select-none"
@@ -398,7 +398,7 @@ export function RenderSequenceFlow({
               }
             >
               {(dragAttributes, dragListeners) => (
-                <div className="flex flex-col items-center w-full max-w-md">
+                <div className="flex flex-col items-center w-full max-w-[340px]">
                   <StepDelayBadge
                     delayDays={s.delayDays}
                     delayUnit={s.delayUnit}

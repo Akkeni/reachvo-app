@@ -9,6 +9,7 @@ const tabs = [
   { href: "/settings/profile", label: "Profile" },
   { href: "/settings/workspace", label: "Workspace" },
   { href: "/settings/accounts", label: "Connected accounts" },
+  { href: "/settings/schedules", label: "Working schedules" },
   { href: "/settings/billing", label: "Billing" },
   { href: "/settings/notifications", label: "Notifications" },
   { href: "/settings/webhooks", label: "Webhooks" },

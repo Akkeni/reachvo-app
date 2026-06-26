@@ -47,6 +47,8 @@ model Workspace {
   warmupAccounts     WarmupAccount[]
   warmupThreads      WarmupThread[]
   warmupDailyLogs    WarmupDailyLog[]
+  contactLists       ContactList[]
+  contactListContacts ContactListContact[]
 }
 
 // ---------------------------------------------------------------------------
@@ -72,6 +74,7 @@ model User {
   campaignSchedules  CampaignSchedule[]
   campaignTags       CampaignTag[]
   warmupAccounts     WarmupAccount[]
+  contactLists       ContactList[]
 
   @@index([workspaceId])
 }
@@ -555,6 +558,7 @@ model Contact {
   user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   campaignContacts CampaignContact[]
+  contactListContacts ContactListContact[]
 
   @@index([workspaceId])
   @@index([userId])
@@ -919,6 +923,46 @@ model LinkedInSeederAccount {
   lastUsedAt       DateTime?
   createdAt        DateTime  @default(now())
   updatedAt        DateTime  @updatedAt
+}
+
+// ---------------------------------------------------------------------------
+// ContactList — Group of contacts for campaigns (multi-tenant)
+// ---------------------------------------------------------------------------
+model ContactList {
+  id          String   @id @default(cuid())
+  workspaceId String
+  userId      String
+  name        String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  deletedAt   DateTime?
+
+  workspace   Workspace            @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user        User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  contacts    ContactListContact[]
+
+  @@index([workspaceId])
+  @@index([userId])
+}
+
+// ---------------------------------------------------------------------------
+// ContactListContact — Join model mapping contacts to ContactLists
+// ---------------------------------------------------------------------------
+model ContactListContact {
+  id            String   @id @default(cuid())
+  workspaceId   String
+  contactListId String
+  contactId     String
+  createdAt     DateTime @default(now())
+
+  workspace   Workspace   @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  contactList ContactList @relation(fields: [contactListId], references: [id], onDelete: Cascade)
+  contact     Contact     @relation(fields: [contactId], references: [id], onDelete: Cascade)
+
+  @@unique([contactListId, contactId])
+  @@index([workspaceId])
+  @@index([contactListId])
+  @@index([contactId])
 }
 
 

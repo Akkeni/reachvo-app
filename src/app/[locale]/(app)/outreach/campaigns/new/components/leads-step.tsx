@@ -16,12 +16,17 @@ import {
   ChevronLeft,
   ChevronRight,
   Link2,
+  Loader2,
+  CheckCircle2,
+  HelpCircle,
+  Check,
 } from "lucide-react";
 import { Linkedin } from "@/components/icons/linkedin";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
   Dialog,
   DialogContent,
@@ -38,7 +43,27 @@ import {
 } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
 
-export type Lead = { id: string; name: string; title: string; company: string; email?: string };
+export type Lead = { id: string; name: string; title: string; company: string; email?: string; linkedinUrl?: string };
+
+const extractErrorMessage = (errorObj: any): string => {
+  if (!errorObj) return "An unknown error occurred.";
+  if (typeof errorObj === "string") return errorObj;
+  
+  if (errorObj.name === "ZodError" && errorObj.message) {
+    try {
+      const parsed = JSON.parse(errorObj.message);
+      if (Array.isArray(parsed) && parsed[0]?.message) {
+        return parsed[0].message;
+      }
+    } catch {
+      // Fall through
+    }
+    return errorObj.message;
+  }
+  
+  if (errorObj.message) return errorObj.message;
+  return JSON.stringify(errorObj);
+};
 
 const SAMPLE_LEADS: Lead[] = [
   { id: "l1", name: "Priya Sharma", title: "Head of Growth", company: "Nimbus AI", email: "priya@nimbus.ai" },
@@ -56,9 +81,9 @@ const LEAD_SOURCES = [
   { id: "sales_nav", label: "Sales Navigator Search", desc: "Transfer profiles from Sales Navigator", icon: Search, badge: null },
   { id: "recruiter", label: "LinkedIn Recruiter", desc: "Add from LinkedIn Recruiter searches", icon: Contact, badge: null },
   { id: "event", label: "LinkedIn Event Members", desc: "Members of an event you're attending", icon: Calendar, badge: null },
-  { id: "post", label: "LinkedIn Post Engagers", desc: "People who liked or commented on a post", icon: MessageSquarePlus, badge: "New" },
+  { id: "post", label: "LinkedIn Post Engagers", desc: "People who liked or commented on a post", icon: MessageSquarePlus, badge: null },
   { id: "network", label: "My Network", desc: "Transfer first-level connections", icon: Network, badge: null },
-  { id: "group", label: "LinkedIn Group Members", desc: "Members of a group you're part of", icon: Users, badge: "Soon" },
+  { id: "group", label: "LinkedIn Group Members", desc: "Members of a group you're part of", icon: Users, badge: null },
   { id: "urls", label: "Paste profile URLs", desc: "Paste LinkedIn profile URLs", icon: Link2, badge: null },
   { id: "csv", label: "Upload CSV file", desc: "Add prospects from a CSV file", icon: Upload, badge: null },
 ] as const;
@@ -120,8 +145,8 @@ export function LeadsStep({ leads, setLeads, openSource }: { leads: Lead[]; setL
 export function LeadSourceDialog(props: {
   open: boolean;
   onOpenChange: (v: boolean) => void;
-  step: 1 | 2;
-  setStep: (v: 1 | 2) => void;
+  step: number;
+  setStep: (v: number) => void;
   pickedSource: string;
   setPickedSource: (v: string) => void;
   sourceUrl: string;
@@ -133,7 +158,7 @@ export function LeadSourceDialog(props: {
   onComplete: (count: number) => void;
   onCSVImport: (leads: Lead[]) => void;
 }) {
-  const totalSteps = 2;
+  const totalSteps = 4;
   const stepNum = props.step;
   const picked = LEAD_SOURCES.find((s) => s.id === props.pickedSource);
 
@@ -147,6 +172,27 @@ export function LeadSourceDialog(props: {
   const [companyCol, setCompanyCol] = useState<string>("");
   const [titleCol, setTitleCol] = useState<string>("");
 
+  // Step 2 simulated URL loading states
+  const [isLoadingResults, setIsLoadingResults] = useState(false);
+  const [resultsFetched, setResultsFetched] = useState(false);
+  const [totalCount, setTotalCount] = useState<number>(0);
+
+  // Step 3 Filtering Rules State (Image 4)
+  const [filters, setFilters] = useState({
+    sameLeads: true,
+    openProfile: false,
+    noPhoto: false,
+    connections500: false,
+    freeAccount: false,
+  });
+
+  // Step 4 List Name State (Image 5)
+  const [listName, setListName] = useState("");
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  // Mapped/Imported contacts from CSV
+  const [importedLeads, setImportedLeads] = useState<Lead[]>([]);
+
   useEffect(() => {
     if (!props.open) {
       const timer = setTimeout(() => {
@@ -158,10 +204,78 @@ export function LeadSourceDialog(props: {
         setEmailCol("");
         setCompanyCol("");
         setTitleCol("");
+        setIsLoadingResults(false);
+        setResultsFetched(false);
+        setListName("");
+        setImportedLeads([]);
+        setFilters({
+          sameLeads: true,
+          openProfile: false,
+          noPhoto: false,
+          connections500: false,
+          freeAccount: false,
+        });
+        setTotalCount(0);
       }, 0);
       return () => clearTimeout(timer);
     }
   }, [props.open]);
+
+  const fetchLeadCount = async () => {
+    const isUrlRequired = props.pickedSource !== "my_network" && props.pickedSource !== "csv";
+    if (isUrlRequired && (!props.sourceUrl || props.sourceUrl.trim().length < 5)) {
+      return;
+    }
+
+    setIsLoadingResults(true);
+    setResultsFetched(false);
+    try {
+      const res = await fetch("/api/crm/import-leads/count", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          source_type: props.pickedSource,
+          url: isUrlRequired ? props.sourceUrl : null
+        })
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(extractErrorMessage(data.error || data));
+      }
+      setTotalCount(data.count || 0);
+      setResultsFetched(true);
+    } catch (err: any) {
+      toast.error(err.message || "Failed to fetch lead count from LinkedIn");
+    } finally {
+      setIsLoadingResults(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!props.open) return;
+    if (props.step !== 2) return;
+    if (props.pickedSource === "csv") return;
+
+    const isUrlRequired = props.pickedSource !== "my_network";
+    if (isUrlRequired && (!props.sourceUrl || props.sourceUrl.trim().length < 5)) {
+      setResultsFetched(false);
+      setIsLoadingResults(false);
+      return;
+    }
+
+    const timer = setTimeout(() => {
+      fetchLeadCount();
+    }, 800);
+    return () => clearTimeout(timer);
+  }, [props.sourceUrl, props.pickedSource, props.step, props.open]);
+
+  // Pre-fill list name once results are loaded
+  useEffect(() => {
+    if (resultsFetched && !listName) {
+      const baseName = picked ? picked.label : "Basic LinkedIn Search";
+      setListName(`${baseName} List - ${new Date().toLocaleDateString()}`);
+    }
+  }, [resultsFetched, picked, listName]);
 
   const parseCSVLine = (line: string): string[] => {
     const result: string[] = [];
@@ -272,7 +386,10 @@ export function LeadSourceDialog(props: {
       return;
     }
 
-    props.onCSVImport(parsedLeads);
+    setImportedLeads(parsedLeads);
+    setResultsFetched(true);
+    // Go to next step in the wizard
+    props.setStep(3);
   };
 
   const downloadSampleCSV = () => {
@@ -290,12 +407,101 @@ export function LeadSourceDialog(props: {
     document.body.removeChild(link);
   };
 
+  // Helper to generate mock contacts for URL imports
+  const generateContactsFromPool = (count: number): Lead[] => {
+    const pool = SAMPLE_LEADS;
+    const contacts: Lead[] = [];
+    for (let i = 0; i < count; i++) {
+      const base = pool[i % pool.length];
+      contacts.push({
+        id: `lead-${Date.now()}-${i}`,
+        name: `${base.name}${i >= pool.length ? ` ${Math.floor(i / pool.length) + 1}` : ""}`,
+        email: `${base.name.toLowerCase().replace(" ", "")}${i >= pool.length ? Math.floor(i / pool.length) : ""}@example.com`,
+        company: base.company,
+        title: base.title,
+        linkedinUrl: `https://linkedin.com/in/${base.name.toLowerCase().replace(" ", "")}${i >= pool.length ? Math.floor(i / pool.length) : ""}`,
+      });
+    }
+    return contacts;
+  };
+
+  // Final step: Save contact list and close modal
+  const handleCreateList = async () => {
+    if (!listName.trim()) {
+      toast.error("Please enter a list name.");
+      return;
+    }
+
+    setIsSubmitting(true);
+    try {
+      if (props.pickedSource === "csv") {
+        // Call API to save CSV mapped contacts in DB
+        const res = await fetch("/api/crm/lists", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            name: listName,
+            source: picked?.label || "CSV Import",
+            sourceUrl: null,
+            contacts: importedLeads.map(c => ({
+              name: c.name,
+              email: c.email || null,
+              company: c.company || null,
+              title: c.title || null,
+              linkedinUrl: c.linkedinUrl || null
+            }))
+          })
+        });
+
+        const json = await res.json();
+        if (!res.ok || !json.success) {
+          throw new Error(extractErrorMessage(json.error || json));
+        }
+
+        toast.success(`Successfully created list "${listName}" with ${json.data.contacts.length} prospects.`);
+        props.onCSVImport(json.data.contacts);
+      } else {
+        // Call API to fetch from LinkedIn via Unipile
+        const limit = props.maxProfiles === "max" ? totalCount : props.customCount;
+        const res = await fetch("/api/crm/import-leads", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            source_type: props.pickedSource,
+            url: props.pickedSource !== "my_network" ? props.sourceUrl : null,
+            limit,
+            new_list_name: listName,
+            filters: {
+              exclude_in_other_campaigns: filters.sameLeads,
+              require_open_profile: filters.openProfile,
+              require_photo: filters.noPhoto,
+              min_connections_500: filters.connections500,
+              require_premium: filters.freeAccount
+            }
+          })
+        });
+
+        const json = await res.json();
+        if (!res.ok || !json.success) {
+          throw new Error(extractErrorMessage(json.error || json));
+        }
+
+        toast.success(`Imported ${json.imported} leads, skipped ${json.skipped} (filtered/duplicates).`);
+        props.onCSVImport(json.contacts || []);
+      }
+    } catch (err: any) {
+      toast.error(err.message || "Failed to create contact list");
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
   return (
     <Dialog open={props.open} onOpenChange={props.onOpenChange}>
       <DialogContent className="max-w-3xl">
         <DialogHeader>
           <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-widest text-muted-foreground">
-            <span>Create a list of leads</span>
+            <span>Create a list of leads below</span>
             <span>•</span>
             <span>Step {stepNum} / {totalSteps}</span>
           </div>
@@ -305,15 +511,22 @@ export function LeadSourceDialog(props: {
             ))}
           </div>
           <DialogTitle className="mt-3">
-            {stepNum === 1 ? "How would you like to add leads?" : picked?.label}
+            {stepNum === 1 && "How would you like to add leads?"}
+            {stepNum === 2 && (picked?.label || "Add Leads")}
+            {stepNum === 3 && "Choose lead filtering rules for this lead list"}
+            {stepNum === 4 && "Give your list a name"}
           </DialogTitle>
           <DialogDescription>
-            {stepNum === 1 ? "Pick the source you want to import prospects from." : "Connect your source and we'll import the matching profiles."}
+            {stepNum === 1 && "Pick the source you want to import prospects from."}
+            {stepNum === 2 && (props.pickedSource === "csv" ? "Upload any CSV structure and map fields." : "Filter profiles in the LinkedIn search and paste the URL below.")}
+            {stepNum === 3 && "Define criteria for skipping contacts before enrolling them."}
+            {stepNum === 4 && "Provide a descriptive name to organize this list of imported leads."}
           </DialogDescription>
         </DialogHeader>
 
+        {/* Step 1: Pick Source */}
         {stepNum === 1 && (
-          <div className="grid gap-3 sm:grid-cols-2 md:grid-cols-3">
+          <div className="grid gap-3 sm:grid-cols-2 md:grid-cols-3 my-4">
             {LEAD_SOURCES.map((s) => {
               const active = props.pickedSource === s.id;
               const disabled = s.badge === "Soon";
@@ -334,7 +547,7 @@ export function LeadSourceDialog(props: {
                     <span
                       className={cn(
                         "absolute right-3 top-3 rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase",
-                        s.badge === "Soon" ? "bg-muted text-muted-foreground" : "bg-primary bg-opacity-20 text-primary"
+                        s.badge === "Soon" ? "bg-muted text-muted-foreground" : "bg-primary/20 text-primary"
                       )}
                     >
                       {s.badge}
@@ -349,8 +562,9 @@ export function LeadSourceDialog(props: {
           </div>
         )}
 
+        {/* Step 2: URL Input / CSV Mapping */}
         {stepNum === 2 && (
-          <div className="space-y-5">
+          <div className="space-y-5 my-4">
             {props.pickedSource === "csv" ? (
               csvHeaders.length > 0 ? (
                 /* CSV Mapping View */
@@ -442,7 +656,7 @@ export function LeadSourceDialog(props: {
 
                   <div className="flex gap-2 justify-end mt-4">
                     <Button variant="ghost" size="sm" onClick={() => { setCsvHeaders([]); setCsvRows([]); }}>Cancel mapping</Button>
-                    <Button className="bg-gradient-primary text-primary-foreground" size="sm" onClick={handleImportMappedCSV}>Import prospects</Button>
+                    <Button className="bg-gradient-primary text-primary-foreground" size="sm" onClick={handleImportMappedCSV}>Map & Go to Filters</Button>
                   </div>
                 </div>
               ) : (
@@ -470,73 +684,195 @@ export function LeadSourceDialog(props: {
                 </div>
               )
             ) : (
+              /* URL Input View (Images 2 & 3) */
               <>
                 <div className="space-y-2">
                   <Label>Paste source URL / Config path</Label>
-                  <Input
-                    placeholder="https://www.linkedin.com/search/results/people/?..."
-                    value={props.sourceUrl}
-                    onChange={(e) => props.setSourceUrl(e.target.value)}
-                  />
+                  <div className="relative flex items-center">
+                    <Input
+                      placeholder="https://www.linkedin.com/search/results/people/?..."
+                      value={props.sourceUrl}
+                      onChange={(e) => props.setSourceUrl(e.target.value)}
+                      className="pr-10"
+                    />
+                    {isLoadingResults && (
+                      <Loader2 className="absolute right-3 h-4 w-4 animate-spin text-muted-foreground" />
+                    )}
+                    {resultsFetched && !isLoadingResults && (
+                      <CheckCircle2 className="absolute right-3 h-4 w-4 text-success" />
+                    )}
+                  </div>
                 </div>
-                <div className="flex items-center justify-between rounded-lg border border-border/60 bg-muted/30 px-4 py-3">
-                  <span className="text-sm text-muted-foreground">LinkedIn profiles found</span>
-                  <span className="text-base font-semibold">1,000+</span>
-                </div>
-                <div className="space-y-3">
-                  <Label>How many profiles? <span className="text-muted-foreground">(max 1,000)</span></Label>
-                  <RadioGroup
-                    value={props.maxProfiles}
-                    onValueChange={(v) => props.setMaxProfiles(v as "max" | "custom")}
-                    className="grid gap-3 sm:grid-cols-2"
-                  >
-                    <label className={cn("flex items-center gap-2 rounded-lg border border-border/60 p-3 cursor-pointer", props.maxProfiles === "max" && "border-primary/60")}>
-                      <RadioGroupItem value="max" id="max" />
-                      <span className="text-sm font-medium">Add maximum profiles</span>
-                    </label>
-                    <label className={cn("flex items-center gap-2 rounded-lg border border-border/60 p-3 cursor-pointer", props.maxProfiles === "custom" && "border-primary/60")}>
-                      <RadioGroupItem value="custom" id="custom" />
-                      <span className="text-sm font-medium">Custom</span>
-                      <Input
-                        type="number"
-                        min={1}
-                        max={1000}
-                        value={props.customCount}
-                        onChange={(e) => props.setCustomCount(Number(e.target.value))}
-                        className="ml-auto h-8 w-24"
-                        disabled={props.maxProfiles !== "custom"}
-                      />
-                    </label>
-                  </RadioGroup>
-                </div>
+
+                {resultsFetched && (
+                  <div className="space-y-5 animate-fade-in">
+                    <div className="flex items-center justify-between rounded-lg border border-border/60 bg-muted/30 px-4 py-3">
+                      <span className="text-sm text-muted-foreground">LinkedIn profiles found</span>
+                      <span className="text-base font-semibold">{totalCount.toLocaleString()}</span>
+                    </div>
+
+                    <div className="space-y-3">
+                      <Label>How many profiles would you like to add to this list? <span className="text-muted-foreground">(max 1,000)</span></Label>
+                      <RadioGroup
+                        value={props.maxProfiles}
+                        onValueChange={(v) => props.setMaxProfiles(v as "max" | "custom")}
+                        className="grid gap-3 sm:grid-cols-2"
+                      >
+                        <label className={cn("flex items-center gap-2 rounded-lg border border-border/60 p-3 cursor-pointer transition-all", props.maxProfiles === "max" ? "border-primary/60 bg-primary/5" : "hover:border-border/80")}>
+                          <RadioGroupItem value="max" id="max" />
+                          <span className="text-sm font-medium">Add maximum profiles</span>
+                        </label>
+                        <label className={cn("flex items-center gap-2 rounded-lg border border-border/60 p-3 cursor-pointer transition-all", props.maxProfiles === "custom" ? "border-primary/60 bg-primary/5" : "hover:border-border/80")}>
+                          <RadioGroupItem value="custom" id="custom" />
+                          <span className="text-sm font-medium">Custom</span>
+                          <Input
+                            type="number"
+                            min={1}
+                            max={1000}
+                            value={props.customCount}
+                            onChange={(e) => props.setCustomCount(Number(e.target.value))}
+                            className="ml-auto h-8 w-24"
+                            disabled={props.maxProfiles !== "custom"}
+                          />
+                        </label>
+                      </RadioGroup>
+                    </div>
+                  </div>
+                )}
               </>
             )}
           </div>
         )}
 
-        <div className="mt-2 flex items-center justify-between">
+        {/* Step 3: Filtering Rules (Image 4) */}
+        {stepNum === 3 && (
+          <div className="space-y-4 my-4">
+            <h3 className="text-sm font-semibold text-foreground">Do not add a lead to the campaign if:</h3>
+            <div className="space-y-3.5">
+              <div className="flex items-center space-x-3 rounded-lg border border-border/50 p-3 bg-card hover:bg-muted/10 transition-colors">
+                <Checkbox
+                  id="rule-same-leads"
+                  checked={filters.sameLeads}
+                  onCheckedChange={(checked) => setFilters((prev) => ({ ...prev, sameLeads: !!checked }))}
+                />
+                <label htmlFor="rule-same-leads" className="flex items-center gap-1.5 text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70 cursor-pointer">
+                  <span>Same leads found in other campaigns</span>
+                  <span className="text-xs text-muted-foreground">(recommended)</span>
+                </label>
+              </div>
+
+              <div className="flex items-center space-x-3 rounded-lg border border-border/50 p-3 bg-card hover:bg-muted/10 transition-colors">
+                <Checkbox
+                  id="rule-open-profile"
+                  checked={filters.openProfile}
+                  onCheckedChange={(checked) => setFilters((prev) => ({ ...prev, openProfile: !!checked }))}
+                />
+                <label htmlFor="rule-open-profile" className="flex items-center gap-1.5 text-sm font-medium leading-none cursor-pointer">
+                  <span>Does not have an open profile</span>
+                  <HelpCircle className="h-3.5 w-3.5 text-muted-foreground" />
+                </label>
+              </div>
+
+              <div className="flex items-center space-x-3 rounded-lg border border-border/50 p-3 bg-card hover:bg-muted/10 transition-colors">
+                <Checkbox
+                  id="rule-no-photo"
+                  checked={filters.noPhoto}
+                  onCheckedChange={(checked) => setFilters((prev) => ({ ...prev, noPhoto: !!checked }))}
+                />
+                <label htmlFor="rule-no-photo" className="text-sm font-medium leading-none cursor-pointer">
+                  No photo on lead&apos;s profile
+                </label>
+              </div>
+
+              <div className="flex items-center space-x-3 rounded-lg border border-border/50 p-3 bg-card hover:bg-muted/10 transition-colors">
+                <Checkbox
+                  id="rule-connections"
+                  checked={filters.connections500}
+                  onCheckedChange={(checked) => setFilters((prev) => ({ ...prev, connections500: !!checked }))}
+                />
+                <label htmlFor="rule-connections" className="text-sm font-medium leading-none cursor-pointer">
+                  Less than 500 connections
+                </label>
+              </div>
+
+              <div className="flex items-center space-x-3 rounded-lg border border-border/50 p-3 bg-card hover:bg-muted/10 transition-colors">
+                <Checkbox
+                  id="rule-free-account"
+                  checked={filters.freeAccount}
+                  onCheckedChange={(checked) => setFilters((prev) => ({ ...prev, freeAccount: !!checked }))}
+                />
+                <label htmlFor="rule-free-account" className="text-sm font-medium leading-none cursor-pointer">
+                  Has a free LinkedIn account
+                </label>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Step 4: Name List (Image 5) */}
+        {stepNum === 4 && (
+          <div className="space-y-4 my-4">
+            <div className="space-y-2">
+              <Label htmlFor="list-name">List name</Label>
+              <Input
+                id="list-name"
+                placeholder="e.g. VP and Directors, B2B software, SF Bay Area"
+                value={listName}
+                onChange={(e) => setListName(e.target.value)}
+              />
+            </div>
+          </div>
+        )}
+
+        <div className="mt-4 flex items-center justify-between border-t border-border/50 pt-4">
           <div>
-            {stepNum === 2 && (
-              <Button variant="outline" onClick={() => props.setStep(1)}>
+            {stepNum > 1 && (
+              <Button variant="outline" onClick={() => props.setStep(stepNum - 1)}>
                 <ChevronLeft className="mr-1 h-4 w-4" /> Back
               </Button>
             )}
           </div>
-          {(stepNum === 1 || (props.pickedSource !== "csv" && props.pickedSource !== "csv")) && (
-            <Button
-              className="bg-gradient-primary text-primary-foreground"
-              disabled={stepNum === 1 ? !props.pickedSource : !props.sourceUrl}
-              onClick={() => {
-                if (stepNum === 1) props.setStep(2);
-                else {
-                  const count = props.maxProfiles === "max" ? 24 : Math.min(props.customCount, 24);
-                  props.onComplete(count);
-                }
-              }}
-            >
-              {stepNum === 1 ? "Next" : "Import prospects"} <ChevronRight className="ml-1 h-4 w-4" />
-            </Button>
-          )}
+
+          <div className="flex items-center gap-2">
+            {stepNum === 1 && (
+              <Button
+                className="bg-gradient-primary text-primary-foreground"
+                disabled={!props.pickedSource}
+                onClick={() => props.setStep(2)}
+              >
+                Next <ChevronRight className="ml-1 h-4 w-4" />
+              </Button>
+            )}
+
+            {stepNum === 2 && props.pickedSource !== "csv" && (
+              <Button
+                className="bg-gradient-primary text-primary-foreground"
+                disabled={!resultsFetched || isLoadingResults}
+                onClick={() => props.setStep(3)}
+              >
+                Next <ChevronRight className="ml-1 h-4 w-4" />
+              </Button>
+            )}
+
+            {stepNum === 3 && (
+              <Button
+                className="bg-gradient-primary text-primary-foreground"
+                onClick={() => props.setStep(4)}
+              >
+                Next <ChevronRight className="ml-1 h-4 w-4" />
+              </Button>
+            )}
+
+            {stepNum === 4 && (
+              <Button
+                className="bg-gradient-primary text-primary-foreground"
+                disabled={isSubmitting || !listName.trim()}
+                onClick={handleCreateList}
+              >
+                {isSubmitting ? "Creating list..." : "Create a list"}
+              </Button>
+            )}
+          </div>
         </div>
       </DialogContent>
     </Dialog>
