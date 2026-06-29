@@ -5,12 +5,17 @@ import { StatCard } from "@/components/app/stat-card";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Users, Eye, MessageSquare, ShieldCheck, Sparkles, Plus, ArrowRight } from "lucide-react";
+import {
+  Users, Eye, MessageSquare, ShieldCheck, Sparkles, Plus, ArrowRight,
+  CheckSquare, CalendarDays, PenSquare, Send, FileText, BarChart3
+} from "lucide-react";
 import { growthSeries, topPosts, campaigns, activity, recommendations } from "@/lib/mock";
+import { tasks, scheduledPosts } from "@/lib/crm-mock";
 import { Link } from "@/i18n/navigation";
-import dynamic from "next/dynamic";
 import { useUser } from "@/hooks/use-user";
 import { useTranslations } from "next-intl";
+import { cn } from "@/lib/utils";
+import dynamic from "next/dynamic";
 
 const AreaSeries = dynamic(
   () => import("@/components/app/charts").then((mod) => mod.AreaSeries),
@@ -48,6 +53,25 @@ export default function DashboardPage() {
         <StatCard label="Deliverability" value="94 / 100" delta={3} icon={ShieldCheck} hint="Avg across 4 inboxes" />
       </div>
 
+      <Card className="border-border/60">
+        <CardHeader><CardTitle className="text-base">Quick actions</CardTitle></CardHeader>
+        <CardContent className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          {[
+            { href: "/social/compose", label: "New Post", icon: PenSquare },
+            { href: "/outreach/campaigns/new", label: "New Campaign", icon: Send },
+            { href: "/reports", label: "View Reports", icon: FileText },
+            { href: "/analytics", label: "View Analytics", icon: BarChart3 },
+          ].map((q) => (
+            <Button key={q.href} asChild variant="outline" className="justify-between">
+              <Link href={q.href}>
+                <span className="flex items-center gap-2"><q.icon className="h-4 w-4 text-primary" /> {q.label}</span>
+                <ArrowRight className="h-4 w-4 text-muted-foreground" />
+              </Link>
+            </Button>
+          ))}
+        </CardContent>
+      </Card>
+
       <div className="grid gap-6 lg:grid-cols-3">
         <Card className="border-border/60 lg:col-span-2">
           <CardHeader className="flex flex-row items-center justify-between space-y-0">
@@ -83,7 +107,7 @@ export default function DashboardPage() {
         <Card className="border-border/60 lg:col-span-2">
           <CardHeader className="flex flex-row items-center justify-between space-y-0">
             <CardTitle>Top performing posts</CardTitle>
-            <Link href="/analytics/growth" className="text-xs text-primary hover:underline">
+            <Link href="/analytics/content-growth" className="text-xs text-primary hover:underline">
               View all →
             </Link>
           </CardHeader>
@@ -131,13 +155,55 @@ export default function DashboardPage() {
               </div>
             ))}
             <Button variant="outline" asChild className="w-full">
-              <Link href="/outreach/linkedin">
+              <Link href="/outreach">
                 All campaigns <ArrowRight className="ml-1 h-3.5 w-3.5" />
               </Link>
             </Button>
           </CardContent>
         </Card>
       </div>
+
+      <div className="grid gap-6 lg:grid-cols-3">
+        <Card className="border-border/60 lg:col-span-3">
+          <CardHeader className="flex flex-row items-center justify-between space-y-0">
+            <CardTitle className="flex items-center gap-2"><CheckSquare className="h-4 w-4 text-primary" /> Tasks & Follow-ups</CardTitle>
+            <Link href="/crm/tasks" className="text-xs text-primary hover:underline">View all tasks →</Link>
+          </CardHeader>
+          <CardContent className="space-y-2">
+            {tasks.slice(0, 3).map((t) => (
+              <div key={t.id} className="flex items-center gap-3 rounded-md border border-border/60 p-3">
+                <span className={cn("h-2.5 w-2.5 rounded-full", t.status === "overdue" ? "bg-red-500" : t.status === "today" ? "bg-amber-500" : "bg-muted-foreground/60")} />
+                <div className="min-w-0 flex-1">
+                  <div className="text-sm font-medium">{t.contact}</div>
+                  <div className="truncate text-xs text-muted-foreground">{t.title}</div>
+                </div>
+                <div className="text-xs text-muted-foreground">{t.due}</div>
+              </div>
+            ))}
+          </CardContent>
+        </Card>
+      </div>
+
+      <Card className="border-border/60">
+        <CardHeader className="flex flex-row items-center justify-between space-y-0">
+          <CardTitle className="flex items-center gap-2"><CalendarDays className="h-4 w-4 text-primary" /> Upcoming Posts</CardTitle>
+          <Link href="/social/calendar" className="text-xs text-primary hover:underline">View Calendar →</Link>
+        </CardHeader>
+        <CardContent>
+          <div className="flex gap-3 overflow-x-auto pb-1">
+            {scheduledPosts.filter((p) => p.status === "scheduled" || p.status === "draft").slice(0, 3).map((p) => (
+              <div key={p.id} className="w-72 shrink-0 rounded-lg border border-border/60 p-3">
+                <Badge variant="outline" className={cn(p.status === "scheduled" ? "border-blue-500/40 text-blue-600 dark:text-blue-400" : "")}>{p.status}</Badge>
+                <p className="mt-2 line-clamp-3 text-sm">{p.content}</p>
+                <div className="mt-2 flex items-center justify-between text-xs text-muted-foreground">
+                  <span>{p.account}</span>
+                  <span>Jun {p.date}</span>
+                </div>
+              </div>
+            ))}
+          </div>
+        </CardContent>
+      </Card>
 
       <Card className="border-border/60">
         <CardHeader>

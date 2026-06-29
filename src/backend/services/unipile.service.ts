@@ -41,6 +41,8 @@ export class UnipileService {
     return { unipileKey, cleanUrl };
   }
 
+  private static isWebhookInitialized = false;
+
   private static getClient() {
     if (!this.cachedClient) {
       const { unipileKey, cleanUrl } = this.getApiConfig();
@@ -62,8 +64,95 @@ export class UnipileService {
         posts: new UnipilePosts({ client }),
         linkedin: new UnipileLinkedIn({ client }),
       };
+
+      this.autoInitializeWebhook().catch((err) => {
+        console.error('[Unipile] Webhook auto-init background error:', err);
+      });
     }
     return this.cachedClient;
+  }
+
+  /**
+   * Automatically registers a webhook on Unipile for campaign callbacks.
+   * Caches the registered webhook ID and signature secret in the database settings.
+   */
+  static async autoInitializeWebhook() {
+    if (this.isWebhookInitialized) return;
+    this.isWebhookInitialized = true;
+
+    const appUrl = process.env.NEXT_PUBLIC_APP_URL || '';
+    if (!appUrl || appUrl.includes('localhost') || appUrl.includes('127.0.0.1')) {
+      console.log('[Unipile Webhook Init] Localhost/empty host detected, bypassing auto-registration.');
+      return;
+    }
+
+    try {
+      const { prisma } = await import('@/lib/prisma');
+      const existingSetting = await prisma.systemSetting.findUnique({
+        where: { key: 'unipile_webhook_id' }
+      });
+      if (existingSetting) {
+        return; // Webhook already registered
+      }
+
+      console.log('[Unipile Webhook Init] Verifying webhooks on Unipile...');
+      const webhookUrl = `${appUrl}/api/unipile/webhook`;
+      const clientDetails = this.getClient();
+      
+      const response: any = await clientDetails.webhooks.listWebhookEndpoints();
+      const webhooks = response?.data || [];
+      const matchingWebhook = webhooks.find((w: any) => w.url === webhookUrl);
+
+      if (matchingWebhook) {
+        console.log('[Unipile Webhook Init] Found existing matching webhook on Unipile.');
+        await prisma.systemSetting.upsert({
+          where: { key: 'unipile_webhook_id' },
+          update: { value: matchingWebhook.id },
+          create: { key: 'unipile_webhook_id', value: matchingWebhook.id }
+        });
+        if (matchingWebhook.secret) {
+          await prisma.systemSetting.upsert({
+            where: { key: 'unipile_webhook_secret' },
+            update: { value: matchingWebhook.secret },
+            create: { key: 'unipile_webhook_secret', value: matchingWebhook.secret }
+          });
+        }
+        return;
+      }
+
+      console.log('[Unipile Webhook Init] Registering new webhook on Unipile...');
+      const newWebhook: any = await clientDetails.webhooks.createWebhookEndpoint({
+        body: {
+          url: webhookUrl,
+          trigger_events: [
+            'message.new',
+            'message.update',
+            'relation.request.accept',
+            'account.status.disconnected',
+            'account.status.errored',
+            'account.status.paused'
+          ]
+        }
+      });
+
+      if (newWebhook?.id) {
+        await prisma.systemSetting.upsert({
+          where: { key: 'unipile_webhook_id' },
+          update: { value: newWebhook.id },
+          create: { key: 'unipile_webhook_id', value: newWebhook.id }
+        });
+        if (newWebhook.secret) {
+          await prisma.systemSetting.upsert({
+            where: { key: 'unipile_webhook_secret' },
+            update: { value: newWebhook.secret },
+            create: { key: 'unipile_webhook_secret', value: newWebhook.secret }
+          });
+        }
+        console.log('[Unipile Webhook Init] Webhook successfully registered and cached.');
+      }
+    } catch (error: any) {
+      console.error('[Unipile Webhook Init] Failed to run auto-registration:', error.message);
+    }
   }
 
   // ---------------------------------------------------------------------------
@@ -80,8 +169,16 @@ export class UnipileService {
     liA?: string;
     country?: string;
     ip?: string;
+    accountType?: 'classic' | 'sales_navigator' | 'recruiter';
   }) {
     const { customAuth } = this.getClient();
+
+    const products: Array<'classic' | 'company' | 'sales_navigator' | 'recruiter'> = ['classic', 'company'];
+    if (params.accountType === 'sales_navigator') {
+      products.push('sales_navigator');
+    } else if (params.accountType === 'recruiter') {
+      products.push('recruiter');
+    }
 
     const response: any = await customAuth.startAuthIntent({
       body: {
@@ -96,7 +193,7 @@ export class UnipileService {
             ...(params.ip && { ip: params.ip }),
             ...(params.country && { country: params.country }),
           },
-          products: ['classic', 'sales_navigator', 'recruiter', 'company'],
+          products,
         },
       },
     });
@@ -651,5 +748,55 @@ export class UnipileService {
     } catch (error: any) {
       console.error('[Unipile] Account status sync failed:', sanitizeLogErrorMessage(error?.message || String(error)));
     }
+  }
+
+  static async startCustomLinkedInAuthIntent(params: {
+    username: string;
+    password?: string;
+    proxyCountry?: string;
+    userAgent: string;
+    accountType?: 'classic' | 'sales_navigator' | 'recruiter';
+  }) {
+    const { username, password, proxyCountry, userAgent, accountType } = params;
+
+    // Dynamically build products scope based on user selection
+    const products: Array<'classic' | 'company' | 'sales_navigator' | 'recruiter'> = ['classic', 'company'];
+    if (accountType === 'sales_navigator') {
+      products.push('sales_navigator');
+    } else if (accountType === 'recruiter') {
+      products.push('recruiter');
+    }
+
+    const unipileClient = this.getClient();
+    return unipileClient.customAuth.startAuthIntent({
+      body: {
+        provider: 'linkedin',
+        credentials: {
+          username,
+          password: password || '',
+          user_agent: userAgent,
+        },
+        config: {
+          auto_proxy_config: {
+            ...(proxyCountry && { country: proxyCountry }),
+          },
+          products,
+        },
+      },
+    });
+  }
+
+  static async solveLinkedInCheckpoint(params: {
+    unipileIntentId: string;
+    code: string;
+  }) {
+    const { unipileIntentId, code } = params;
+    const unipileClient = this.getClient();
+    return unipileClient.customAuth.solveCheckpoint({
+      body: {
+        intent_id: unipileIntentId,
+        code,
+      },
+    });
   }
 }

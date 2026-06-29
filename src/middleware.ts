@@ -15,6 +15,12 @@ export async function middleware(request: NextRequest) {
   // Execute next-intl routing middleware first to initialize response headers and locale mapping, bypassing API routes
   const response = isApiRoute ? NextResponse.next() : intlMiddleware(request);
 
+  // Skip auth checks for static assets and Next.js internal paths to avoid returning login HTML
+  const isStaticFile = path.match(/\.(?:svg|png|jpg|jpeg|gif|webp|ico|css|js|woff2?|map|json)$/) || path.startsWith("/_next");
+  if (isStaticFile) {
+    return response;
+  }
+
   const supabase = createServerClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
@@ -67,14 +73,16 @@ export async function middleware(request: NextRequest) {
       if (pathWithoutLocale.startsWith('/api')) {
         return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
       }
-      const locale = request.cookies.get('NEXT_LOCALE')?.value || 'en';
+      const localeMatch = path.match(/^\/(en|nl|da|de|es|fi|fr|fr-CA|it|no|pt|pt-BR|sv)\b/);
+      const locale = localeMatch ? localeMatch[1] : (request.cookies.get('NEXT_LOCALE')?.value || 'en');
       return NextResponse.redirect(new URL(`/${locale}/login`, request.url))
     }
   }
 
   // Redirect authenticated traffic trying to access auth pages back to dashboard
   if ((pathWithoutLocale === '/login' || pathWithoutLocale === '/register') && user) {
-    const locale = request.cookies.get('NEXT_LOCALE')?.value || 'en';
+    const localeMatch = path.match(/^\/(en|nl|da|de|es|fi|fr|fr-CA|it|no|pt|pt-BR|sv)\b/);
+    const locale = localeMatch ? localeMatch[1] : (request.cookies.get('NEXT_LOCALE')?.value || 'en');
     return NextResponse.redirect(new URL(`/${locale}/dashboard`, request.url))
   }
 
@@ -82,5 +90,5 @@ export async function middleware(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ['/((?!_next/static|_next/image|favicon.ico).*)'],
+  matcher: ['/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|css|js|woff2?|map|json)$).*)'],
 }

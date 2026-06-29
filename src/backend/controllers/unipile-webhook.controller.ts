@@ -61,7 +61,19 @@ export class UnipileWebhookController {
   }
 
   static async handleWebhook(rawBody: string, headers: Headers) {
-    const secret = process.env.UNIPILE_WEBHOOK_SECRET;
+    let secret = process.env.UNIPILE_WEBHOOK_SECRET;
+
+    try {
+      const { prisma } = await import('@/lib/prisma');
+      const cachedSetting = await prisma.systemSetting.findUnique({
+        where: { key: 'unipile_webhook_secret' }
+      });
+      if (cachedSetting?.value) {
+        secret = cachedSetting.value;
+      }
+    } catch (err: any) {
+      console.warn('[Unipile Webhook] Failed to fetch secret from database, using env fallback:', err.message);
+    }
 
     if (secret) {
       const signatureHeader = headers.get('unipile-signature') || headers.get('x-unipile-signature');

@@ -15,8 +15,9 @@ export class ConnectionService {
     proxyUrl?: string;
     country?: string;
     ip?: string;
+    accountType?: 'classic' | 'sales_navigator' | 'recruiter';
   }) {
-    const { workspaceId, userId, liAt, jsessionid, liA, userAgent, proxyUrl, country, ip } = params;
+    const { workspaceId, userId, liAt, jsessionid, liA, userAgent, proxyUrl, country, ip, accountType } = params;
 
     try {
       // Step 1: Connect to Unipile (V2)
@@ -26,6 +27,7 @@ export class ConnectionService {
         liA,
         country,
         ip,
+        accountType,
       });
 
       const unipileAccountId = authData.id;
@@ -76,9 +78,14 @@ export class ConnectionService {
         status: 'success',
       });
 
-      return { success: true, accountId: record.id };
-    } catch (error: unknown) {
-      const errMsg = error instanceof Error ? error.message : String(error);
+      return {
+        success: true,
+        accountId: record.id,
+        fullName: record.fullName,
+        profilePictureUrl: record.profilePictureUrl
+      };
+    } catch (error: any) {
+      const errMsg = error?.body?.detail || error?.detail || error?.message || String(error);
       console.error('LinkedIn connection service failed:', sanitizeLogErrorMessage(errMsg));
 
       await AuthService.logAuthEvent({
@@ -90,7 +97,7 @@ export class ConnectionService {
         failureReason: sanitizeLogErrorMessage(errMsg),
       });
 
-      throw new Error('Failed to connect LinkedIn account. Check credentials.');
+      throw new Error(errMsg);
     }
   }
 
@@ -151,6 +158,9 @@ export class ConnectionService {
     imapSsl?: boolean;
     imapLogin?: string;
     imapPassword?: string;
+    healthScore?: number;
+    healthStatus?: string;
+    profilePic?: string | null;
   }) {
     const { workspaceId, userId, email, provider } = params;
 
@@ -181,6 +191,9 @@ export class ConnectionService {
         imapSsl: params.imapSsl,
         imapLogin: params.imapLogin,
         encryptedImapPassword,
+        healthScore: params.healthScore,
+        healthStatus: params.healthStatus,
+        profilePic: params.profilePic,
       });
 
       await AuthService.logAuthEvent({
@@ -248,5 +261,225 @@ export class ConnectionService {
       console.error('Email disconnect failed:', sanitizeLogErrorMessage(errMsg));
       throw new Error(errMsg.includes('Account not found') ? 'Account not found.' : 'Failed to disconnect email account.');
     }
+  }
+
+  static async startCustomLinkedInAuthIntent(params: {
+    userId: string;
+    workspaceId: string;
+    username: string;
+    password?: string;
+    proxyCountry?: string;
+    userAgent: string;
+    accountType?: 'classic' | 'sales_navigator' | 'recruiter';
+  }) {
+    const { userId, workspaceId, username, password, proxyCountry, userAgent, accountType } = params;
+
+    // Call Unipile via UnipileService
+    const response: any = await UnipileService.startCustomLinkedInAuthIntent({
+      username,
+      password,
+      proxyCountry,
+      userAgent,
+      accountType,
+    });
+
+    const intentId = response.intent_id || response.id;
+    const objectType = response.object;
+
+    // Save Auth Intent via ConnectionModel
+    const authIntent = await ConnectionModel.createUnipileAuthIntent({
+      unipileIntentId: intentId,
+      userId,
+      workspaceId,
+      provider: 'linkedin',
+      status: objectType === 'Account' ? 'completed' : 'pending',
+      proxyCountry,
+    });
+
+    // Checkpoint
+    if (objectType === 'AuthenticationCheckpoint' && response.checkpoint) {
+      const cp = response.checkpoint;
+      const checkpointRecord = await ConnectionModel.createUnipileIntentCheckpoint({
+        authIntentId: authIntent.id,
+        checkpointId: intentId,
+        type: cp.type,
+        status: 'pending',
+        payloadMetadata: cp,
+      });
+
+      return {
+        success: true,
+        intentId: authIntent.id,
+        unipileIntentId: intentId,
+        checkpoint: {
+          id: checkpointRecord.id,
+          type: cp.type,
+          payload: cp,
+        },
+      };
+    }
+
+    // QR Code
+    if (objectType === 'AuthenticationQrCode') {
+      const checkpointRecord = await ConnectionModel.createUnipileIntentCheckpoint({
+        authIntentId: authIntent.id,
+        checkpointId: intentId,
+        type: 'qr',
+        status: 'pending',
+        payloadMetadata: { qrcode: response.qrcode },
+      });
+
+      return {
+        success: true,
+        intentId: authIntent.id,
+        unipileIntentId: intentId,
+        checkpoint: {
+          id: checkpointRecord.id,
+          type: 'qr',
+          payload: { qrcode: response.qrcode },
+        },
+      };
+    }
+
+    // Account
+    if (objectType === 'Account') {
+      const record = await this.finalizeCustomLinkedInConnection(
+        workspaceId,
+        userId,
+        response.id,
+        userAgent
+      );
+      return {
+        success: true,
+        status: 'completed',
+        accountId: record.id,
+      };
+    }
+
+    return {
+      success: true,
+      intentId: authIntent.id,
+      unipileIntentId: intentId,
+    };
+  }
+
+  static async solveLinkedInCheckpoint(params: {
+    userId: string;
+    workspaceId: string;
+    intentId: string;
+    code: string;
+    userAgent: string;
+  }) {
+    const { userId, workspaceId, intentId, code, userAgent } = params;
+
+    const authIntent = await ConnectionModel.findUnipileAuthIntent(intentId, workspaceId);
+
+    if (!authIntent || !authIntent.unipileIntentId) {
+      throw new Error('Authentication intent session not found.');
+    }
+
+    // Solve checkpoint via UnipileService
+    const response: any = await UnipileService.solveLinkedInCheckpoint({
+      unipileIntentId: authIntent.unipileIntentId,
+      code,
+    });
+
+    // Mark the old checkpoint as solved via ConnectionModel
+    await ConnectionModel.markCheckpointsAsSolved(authIntent.id);
+
+    const objectType = response.object;
+
+    // Handle next checkpoint if returned
+    if (objectType === 'AuthenticationCheckpoint' && response.checkpoint) {
+      const cp = response.checkpoint;
+      const checkpointRecord = await ConnectionModel.createUnipileIntentCheckpoint({
+        authIntentId: authIntent.id,
+        checkpointId: authIntent.unipileIntentId,
+        type: cp.type,
+        status: 'pending',
+        payloadMetadata: cp,
+      });
+
+      return {
+        success: true,
+        intentId: authIntent.id,
+        checkpoint: {
+          id: checkpointRecord.id,
+          type: cp.type,
+          payload: cp,
+        },
+      };
+    }
+
+    if (objectType === 'Account') {
+      await ConnectionModel.updateUnipileAuthIntentStatus(authIntent.id, 'completed');
+
+      const record = await this.finalizeCustomLinkedInConnection(
+        workspaceId,
+        userId,
+        response.id,
+        userAgent
+      );
+
+      return {
+        success: true,
+        status: 'completed',
+        accountId: record.id,
+      };
+    }
+
+    return {
+      success: true,
+      intentId: authIntent.id,
+      response,
+    };
+  }
+
+  private static async finalizeCustomLinkedInConnection(
+    workspaceId: string,
+    userId: string,
+    unipileAccountId: string,
+    userAgent: string
+  ) {
+    let fullName = 'LinkedIn User';
+    let profilePictureUrl: string | null = null;
+    let linkedinId: string | null = null;
+
+    try {
+      const profile = await UnipileService.getLinkedInProfile(unipileAccountId);
+      if (profile) {
+        fullName = profile.name || fullName;
+        profilePictureUrl = profile.profile_picture_url || null;
+        linkedinId = profile.id || profile.username || null;
+      }
+    } catch (profileError: unknown) {
+      console.warn('Optional profile enrichment failed:', profileError);
+    }
+
+    const encryptedLiAt = encrypt('unipile_managed');
+    const encryptedJsessionid = encrypt('unipile_managed');
+
+    const record = await ConnectionModel.upsertLinkedIn({
+      workspaceId,
+      userId,
+      unipileAccountId,
+      encryptedLiAt,
+      encryptedJsessionid,
+      encryptedLiA: null,
+      fullName,
+      profilePictureUrl,
+      linkedinId,
+      userAgent,
+    });
+
+    await AuthService.logAuthEvent({
+      userId,
+      workspaceId,
+      event: 'account_linked',
+      provider: 'linkedin',
+      status: 'success',
+    });
+
+    return record;
   }
 }

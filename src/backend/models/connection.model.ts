@@ -102,6 +102,9 @@ export class ConnectionModel {
     imapSsl?: boolean;
     imapLogin?: string;
     encryptedImapPassword?: string | null;
+    healthScore?: number;
+    healthStatus?: string;
+    profilePic?: string | null;
   }) {
     return prisma.userEmailAccount.upsert({
       where: {
@@ -128,6 +131,9 @@ export class ConnectionModel {
         imapLogin: params.imapLogin,
         imapPassword: params.encryptedImapPassword,
         status: 'connected',
+        healthScore: params.healthScore !== undefined ? params.healthScore : undefined,
+        healthStatus: params.healthStatus !== undefined ? params.healthStatus : undefined,
+        profilePic: params.profilePic,
         encryptionKeyId: ACTIVE_KEY_ID,
       },
       create: {
@@ -151,6 +157,9 @@ export class ConnectionModel {
         imapLogin: params.imapLogin,
         imapPassword: params.encryptedImapPassword,
         status: 'connected',
+        healthScore: params.healthScore !== undefined ? params.healthScore : 0,
+        healthStatus: params.healthStatus !== undefined ? params.healthStatus : 'healthy',
+        profilePic: params.profilePic,
         encryptionKeyId: ACTIVE_KEY_ID,
       },
     });
@@ -201,6 +210,78 @@ export class ConnectionModel {
   static async getConnectedLinkedInAccount(workspaceId: string, userId: string) {
     return prisma.userLinkedInAccount.findFirst({
       where: { workspaceId, userId, status: 'connected' }
+    });
+  }
+
+  static async createUnipileAuthIntent(params: {
+    unipileIntentId: string;
+    userId: string;
+    workspaceId: string;
+    provider: string;
+    status: string;
+    proxyCountry?: string;
+  }) {
+    return prisma.unipileAuthIntent.create({
+      data: {
+        unipileIntentId: params.unipileIntentId,
+        userId: params.userId,
+        workspaceId: params.workspaceId,
+        provider: params.provider,
+        status: params.status,
+        proxyCountry: params.proxyCountry,
+      },
+    });
+  }
+
+  static async createUnipileIntentCheckpoint(params: {
+    authIntentId: string;
+    checkpointId: string;
+    type: string;
+    status: string;
+    payloadMetadata: any;
+  }) {
+    return prisma.unipileIntentCheckpoint.create({
+      data: {
+        authIntentId: params.authIntentId,
+        checkpointId: params.checkpointId,
+        type: params.type,
+        status: params.status,
+        payloadMetadata: params.payloadMetadata,
+      },
+    });
+  }
+
+  static async findUnipileAuthIntent(id: string, workspaceId: string) {
+    return prisma.unipileAuthIntent.findFirst({
+      where: { id, workspaceId },
+    });
+  }
+
+  static async findUnipileAuthIntentWithCheckpoints(id: string, workspaceId: string) {
+    return prisma.unipileAuthIntent.findFirst({
+      where: { id, workspaceId },
+      include: {
+        checkpoints: {
+          orderBy: { createdAt: 'desc' },
+        },
+      },
+    });
+  }
+
+  static async updateUnipileAuthIntentStatus(id: string, status: string) {
+    return prisma.unipileAuthIntent.update({
+      where: { id },
+      data: { status },
+    });
+  }
+
+  static async markCheckpointsAsSolved(authIntentId: string) {
+    return prisma.unipileIntentCheckpoint.updateMany({
+      where: { authIntentId, status: 'pending' },
+      data: {
+        status: 'solved',
+        solvedAt: new Date(),
+      },
     });
   }
 }

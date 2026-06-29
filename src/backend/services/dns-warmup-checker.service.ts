@@ -129,14 +129,17 @@ export class DnsWarmupCheckerService {
     
     const redis = this.getRedis();
     const cacheKey = `warmup:dns:${cleanDomain}`;
+    const isRedisReady = redis.status === 'ready';
 
-    try {
-      const cached = await redis.get(cacheKey);
-      if (cached) {
-        return JSON.parse(cached);
+    if (isRedisReady) {
+      try {
+        const cached = await redis.get(cacheKey);
+        if (cached) {
+          return JSON.parse(cached);
+        }
+      } catch (err) {
+        console.error('[DnsWarmupChecker] Redis cache read error:', err);
       }
-    } catch (err) {
-      console.error('[DnsWarmupChecker] Redis cache read error:', err);
     }
 
     const spf = await this.checkSPF(cleanDomain);
@@ -152,10 +155,12 @@ export class DnsWarmupCheckerService {
 
     const result = { spf, dkim, dmarc, mx, score };
     
-    try {
-      await redis.setex(cacheKey, this.TTL_SECONDS, JSON.stringify(result));
-    } catch (err) {
-      console.error('[DnsWarmupChecker] Redis cache write error:', err);
+    if (isRedisReady) {
+      try {
+        await redis.setex(cacheKey, this.TTL_SECONDS, JSON.stringify(result));
+      } catch (err) {
+        console.error('[DnsWarmupChecker] Redis cache write error:', err);
+      }
     }
 
     return result;

@@ -1,6 +1,6 @@
 import { withAuth } from '@/lib/middleware/auth.middleware';
-import { ConnectionController } from '@/backend/controllers/connection.controller';
+import { EmailConnectionController } from '@/backend/controllers/email-connection.controller';
 
 export const POST = withAuth(async (request) => {
-  return ConnectionController.handleTestEmailConnection(request);
+  return EmailConnectionController.handleTestEmailConnection(request);
 });

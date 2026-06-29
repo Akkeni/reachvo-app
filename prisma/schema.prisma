@@ -33,6 +33,7 @@ model Workspace {
   authAuditLogs      AuthAuditLog[]
   emailAccounts      UserEmailAccount[]
   linkedInAccounts   UserLinkedInAccount[]
+  unipileAuthIntents UnipileAuthIntent[]
 
   // Drip campaign, warmup, and contact relationships
   contacts           Contact[]
@@ -49,6 +50,18 @@ model Workspace {
   warmupDailyLogs    WarmupDailyLog[]
   contactLists       ContactList[]
   contactListContacts ContactListContact[]
+
+  // CRM, Social, Webhooks, Reports additions
+  contactTags        ContactTag[]
+  contactTagMappings ContactTagMapping[]
+  contactSegments    ContactSegment[]
+  notes              Note[]
+  pipelines          Pipeline[]
+  deals              Deal[]
+  tasks              Task[]
+  linkedInPosts      LinkedInPost[]
+  workspaceWebhooks  WorkspaceWebhook[]
+  reportSchedules    ReportSchedule[]
 }
 
 // ---------------------------------------------------------------------------
@@ -75,6 +88,7 @@ model User {
   campaignTags       CampaignTag[]
   warmupAccounts     WarmupAccount[]
   contactLists       ContactList[]
+  tasks              Task[]
 
   @@index([workspaceId])
 }
@@ -560,6 +574,12 @@ model Contact {
   campaignContacts CampaignContact[]
   contactListContacts ContactListContact[]
 
+  // CRM additions
+  tagMappings      ContactTagMapping[]
+  notes            Note[]
+  deals            Deal[]
+  tasks            Task[]
+
   @@index([workspaceId])
   @@index([userId])
   @@index([linkedinUrl])
@@ -586,6 +606,11 @@ model Campaign {
   deletedAt     DateTime?
   archiveReason String?
   sendInterval  Int       @default(5)
+
+  // CRM Automation integration
+  autoDealCreation   Boolean @default(false)
+  autoDealPipelineId String?
+  autoDealStageId    String?
 
   workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -963,6 +988,316 @@ model ContactListContact {
   @@index([workspaceId])
   @@index([contactListId])
   @@index([contactId])
+}
+
+// ---------------------------------------------------------------------------
+// CRM: Tags, Segments, Notes, Pipelines, Deals, and Tasks
+// ---------------------------------------------------------------------------
+
+model ContactTag {
+  id          String   @id @default(cuid())
+  workspaceId String
+  name        String
+  color       String   @default("#6b7280")
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  mappings  ContactTagMapping[]
+
+  @@unique([workspaceId, name])
+  @@index([workspaceId])
+}
+
+model ContactTagMapping {
+  id          String   @id @default(cuid())
+  workspaceId String
+  contactId   String
+  tagId       String
+  createdAt   DateTime @default(now())
+
+  workspace Workspace  @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  contact   Contact    @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  tag       ContactTag @relation(fields: [tagId], references: [id], onDelete: Cascade)
+
+  @@unique([contactId, tagId])
+  @@index([workspaceId])
+  @@index([contactId])
+}
+
+model ContactSegment {
+  id          String   @id @default(cuid())
+  workspaceId String
+  name        String
+  filterJson  Json     // Holds structured JSON filters
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId])
+}
+
+model Note {
+  id          String   @id @default(cuid())
+  workspaceId String
+  contactId   String
+  dealId      String?
+  body        String   @db.Text
+  createdBy   String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  contact   Contact   @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  deal      Deal?     @relation(fields: [dealId], references: [id], onDelete: SetNull)
+
+  @@index([workspaceId])
+  @@index([contactId])
+  @@index([dealId])
+}
+
+model Pipeline {
+  id          String   @id @default(cuid())
+  workspaceId String
+  name        String
+  isDefault   Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  workspace Workspace       @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  stages    PipelineStage[]
+  deals     Deal[]
+
+  @@index([workspaceId])
+}
+
+model PipelineStage {
+  id         String   @id @default(cuid())
+  pipelineId String
+  name       String
+  order      Int      @default(0)
+  color      String   @default("#3b82f6")
+  type       String   @default("open") // "open" | "won" | "lost"
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  pipeline Pipeline @relation(fields: [pipelineId], references: [id], onDelete: Cascade)
+  deals    Deal[]
+
+  @@index([pipelineId])
+}
+
+model Deal {
+  id             String    @id @default(cuid())
+  workspaceId    String
+  pipelineId     String
+  stageId        String
+  contactId      String
+  name           String
+  value          Float     @default(0.0)
+  currency       String    @default("USD")
+  closeDate      DateTime?
+  probability    Int       @default(50)
+  lostReason     String?
+  wonAt          DateTime?
+  lostAt         DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+  deletedAt      DateTime?
+
+  workspace Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  pipeline  Pipeline      @relation(fields: [pipelineId], references: [id], onDelete: Cascade)
+  stage     PipelineStage @relation(fields: [stageId], references: [id], onDelete: Restrict)
+  contact   Contact       @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  notes     Note[]
+  history   DealStageHistory[]
+  tasks     Task[]
+
+  @@index([workspaceId])
+  @@index([pipelineId])
+  @@index([stageId])
+  @@index([contactId])
+}
+
+model DealStageHistory {
+  id          String   @id @default(cuid())
+  dealId      String
+  fromStageId String?
+  toStageId   String
+  changedBy   String
+  changedAt   DateTime @default(now())
+
+  deal Deal @relation(fields: [dealId], references: [id], onDelete: Cascade)
+
+  @@index([dealId])
+}
+
+model Task {
+  id           String    @id @default(cuid())
+  workspaceId  String
+  userId       String
+  contactId    String?
+  dealId       String?
+  title        String
+  description  String?   @db.Text
+  dueDate      DateTime?
+  type         String    @default("manual") // "auto" | "manual"
+  status       String    @default("open")   // "open" | "done" | "snoozed"
+  snoozedUntil DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+  deletedAt    DateTime?
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  contact   Contact?  @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  deal      Deal?     @relation(fields: [dealId], references: [id], onDelete: SetNull)
+
+  @@index([workspaceId])
+  @@index([userId])
+  @@index([contactId])
+  @@index([dealId])
+}
+
+// ---------------------------------------------------------------------------
+// Social Planner: Posts
+// ---------------------------------------------------------------------------
+
+model LinkedInPost {
+  id                  String    @id @default(cuid())
+  workspaceId         String
+  userId              String
+  linkedInAccountId   String?
+  content             String    @db.Text
+  status              String    @default("draft") // "draft" | "pending_review" | "approved" | "scheduled" | "published" | "failed"
+  scheduledAt         DateTime?
+  publishedAt         DateTime?
+  unipilePostId       String?
+  approvalRequestedAt DateTime?
+  approvedAt          DateTime?
+  approvedBy          String?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+  deletedAt           DateTime?
+
+  // Performance metrics
+  impressions    Int   @default(0)
+  reactions      Int   @default(0)
+  comments       Int   @default(0)
+  reposts        Int   @default(0)
+  engagementRate Float @default(0.0)
+  outlierScore   Float @default(0.0)
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId])
+  @@index([userId])
+  @@index([status])
+  @@index([scheduledAt])
+}
+
+// ---------------------------------------------------------------------------
+// Automation & Settings: Webhooks
+// ---------------------------------------------------------------------------
+
+model WorkspaceWebhook {
+  id           String    @id @default(cuid())
+  workspaceId  String
+  url          String
+  secret       String
+  events       String[]
+  isActive     Boolean   @default(true)
+  failureCount Int       @default(0)
+  lastFiredAt  DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  workspace Workspace             @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  logs      WebhookDeliveryLog[]
+
+  @@index([workspaceId])
+}
+
+model WebhookDeliveryLog {
+  id           String   @id @default(cuid())
+  webhookId    String
+  event        String
+  payload      Json
+  status       String
+  responseCode Int?
+  latencyMs    Int
+  firedAt      DateTime @default(now())
+
+  webhook WorkspaceWebhook @relation(fields: [webhookId], references: [id], onDelete: Cascade)
+
+  @@index([webhookId])
+}
+
+// ---------------------------------------------------------------------------
+// Reports: Scheduled Exports
+// ---------------------------------------------------------------------------
+
+model ReportSchedule {
+  id          String   @id @default(cuid())
+  workspaceId String
+  userId      String
+  tabName     String
+  frequency   String
+  dayOfWeek   Int?
+  recipients  String[]
+  isActive    Boolean  @default(true)
+  lastSentAt  DateTime?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId])
+}
+
+// ---------------------------------------------------------------------------
+// Unipile Custom Auth Intents & Checkpoints
+// ---------------------------------------------------------------------------
+
+model SystemSetting {
+  key       String   @id
+  value     String   @db.Text
+  updatedAt DateTime @updatedAt
+}
+
+model UnipileAuthIntent {
+  id               String                    @id @default(cuid())
+  unipileIntentId  String?                   @unique
+  userId           String
+  workspaceId      String
+  provider         String                    @default("linkedin")
+  status           String                    // "pending" | "processing" | "completed" | "failed"
+  proxyCountry     String?                   @db.Char(2)
+  createdAt        DateTime                  @default(now())
+  updatedAt        DateTime                  @updatedAt
+  lastCheckpointId String?
+
+  checkpoints      UnipileIntentCheckpoint[]
+  workspace        Workspace                 @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId])
+  @@index([userId])
+}
+
+model UnipileIntentCheckpoint {
+  id              String             @id @default(cuid())
+  authIntentId    String
+  checkpointId    String?
+  type            String?            // "credential" | "otp" | "captcha" | "qr"
+  status          String             // "pending" | "solved" | "failed"
+  payloadMetadata Json?
+  createdAt       DateTime           @default(now())
+  solvedAt        DateTime?
+
+  authIntent      UnipileAuthIntent  @relation(fields: [authIntentId], references: [id], onDelete: Cascade)
+
+  @@index([authIntentId])
 }
 
 

@@ -8,11 +8,8 @@ import { cn } from "@/lib/utils";
 
 const tabs = [
   { href: "/analytics", label: "Overview" },
-  { href: "/analytics/growth", label: "Growth" },
-  { href: "/analytics/content", label: "Content" },
-  { href: "/analytics/social", label: "Social Posts" },
-  { href: "/analytics/campaigns", label: "Campaigns" },
   { href: "/analytics/outreach", label: "Outreach" },
+  { href: "/analytics/content-growth", label: "Content & Growth" },
 ];
 
 export default function AnalyticsLayout({ children }: { children: React.ReactNode }) {

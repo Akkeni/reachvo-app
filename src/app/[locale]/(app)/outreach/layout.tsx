@@ -9,7 +9,6 @@ import { cn } from "@/lib/utils";
 const tabs = [
   { href: "/outreach/linkedin", label: "LinkedIn campaigns" },
   { href: "/outreach/email", label: "Email campaigns" },
-  { href: "/outreach/analytics", label: "Campaign analytics" },
 ];
 
 export default function OutreachLayout({ children }: { children: React.ReactNode }) {

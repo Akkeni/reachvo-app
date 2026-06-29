@@ -1,12 +1,12 @@
 import { NextResponse } from 'next/server';
-import { LinkedInConnectSchema, EmailConnectSchema } from '@/lib/validation/connection.schemas';
+import { LinkedInConnectSchema } from '@/lib/validation/connection.schemas';
 import { ConnectionService } from '@/backend/services/connection.service';
 import { AuthenticatedRequestContext } from '@/lib/middleware/auth.middleware';
 import { getLocationFromIP } from '@/backend/services/ip.service';
 import { ConnectionModel } from '@/backend/models/connection.model';
-import nodemailer from 'nodemailer';
+import { decrypt } from '@/lib/utils/crypto';
 
-export class ConnectionController {
+export class LinkedInConnectionController {
   static async handleLinkedInConnect(request: Request, context: AuthenticatedRequestContext): Promise<NextResponse> {
     try {
       const body = await request.json();
@@ -22,10 +22,10 @@ export class ConnectionController {
       }
 
       // 2. Perform geolocation IP lookup matching Skoop's flow
-      let country: string | undefined = undefined;
+      let country: string | undefined = parsed.data.proxyCountry;
       let ip: string | undefined = undefined;
 
-      if (userIp && userIp !== '::1' && userIp !== '127.0.0.1' && userIp !== 'localhost') {
+      if (!country && userIp && userIp !== '::1' && userIp !== '127.0.0.1' && userIp !== 'localhost') {
         const locationData = await getLocationFromIP(userIp);
         if (locationData) {
           country = locationData.country_code;
@@ -75,58 +75,21 @@ export class ConnectionController {
     }
   }
 
-  static async handleEmailConnect(request: Request, context: AuthenticatedRequestContext): Promise<NextResponse> {
-    try {
-      const body = await request.json();
-      const parsed = EmailConnectSchema.safeParse(body);
-      if (!parsed.success) {
-        return NextResponse.json({ error: 'Invalid input parameters.' }, { status: 400 });
-      }
-
-      const result = await ConnectionService.connectEmail({
-        workspaceId: context.workspaceId,
-        userId: context.userId,
-        ...parsed.data,
-      });
-      return NextResponse.json(result);
-    } catch (err: unknown) {
-      const errMsg = err instanceof Error ? err.message : String(err);
-      return NextResponse.json({ error: errMsg }, { status: 500 });
-    }
-  }
-
-  static async handleEmailDisconnect(request: Request, context: AuthenticatedRequestContext): Promise<NextResponse> {
-    try {
-      let accountId = '';
-      const { searchParams } = new URL(request.url);
-      accountId = searchParams.get('id') || '';
-
-      if (!accountId) {
-        try {
-          const body = await request.json();
-          accountId = body.id || '';
-        } catch {
-          // ignore
-        }
-      }
-
-      if (!accountId) {
-        return NextResponse.json({ error: 'Account ID is required.' }, { status: 400 });
-      }
-
-      const result = await ConnectionService.disconnectEmail(context.workspaceId, accountId, context.userId);
-      return NextResponse.json(result);
-    } catch (err: unknown) {
-      const errMsg = err instanceof Error ? err.message : String(err);
-      const status = errMsg.includes('Account not found') ? 404 : 500;
-      return NextResponse.json({ error: errMsg }, { status });
-    }
-  }
-
   static async handleGetLinkedInAccounts(request: Request, context: AuthenticatedRequestContext): Promise<NextResponse> {
     try {
       const accounts = await ConnectionModel.getLinkedInAccounts(context.workspaceId, context.userId);
-      return NextResponse.json({ success: true, data: accounts });
+      const accountsWithFlags = accounts.map((acc) => {
+        let isCookieBased = true;
+        try {
+          const decryptedLiAt = decrypt(acc.liAt, acc.encryptionKeyId);
+          isCookieBased = decryptedLiAt !== 'unipile_managed';
+        } catch {}
+        return {
+          ...acc,
+          isCookieBased,
+        };
+      });
+      return NextResponse.json({ success: true, data: accountsWithFlags });
     } catch (err: unknown) {
       const errMsg = err instanceof Error ? err.message : String(err);
       return NextResponse.json({ error: errMsg }, { status: 500 });
@@ -222,82 +185,6 @@ export class ConnectionController {
     } catch (err: unknown) {
       const errMsg = err instanceof Error ? err.message : String(err);
       return NextResponse.json({ error: errMsg }, { status: 500 });
-    }
-  }
-
-  static async handleGetEmailAccounts(request: Request, context: AuthenticatedRequestContext): Promise<NextResponse> {
-    try {
-      const accounts = await ConnectionModel.getEmailAccounts(context.workspaceId, context.userId);
-      return NextResponse.json({ success: true, data: accounts });
-    } catch (err: unknown) {
-      const errMsg = err instanceof Error ? err.message : String(err);
-      return NextResponse.json({ error: errMsg }, { status: 500 });
-    }
-  }
-
-  static async handleUpdateEmailSettings(request: Request, context: AuthenticatedRequestContext): Promise<NextResponse> {
-    try {
-      const { searchParams } = new URL(request.url);
-      const accountId = searchParams.get('id') || '';
-      if (!accountId) {
-        return NextResponse.json({ error: 'Account ID is required.' }, { status: 400 });
-      }
-
-      const body = await request.json();
-      const allowedFields = [
-        'dailyLimit',
-        'isWarmup',
-        'autoWarmup'
-      ];
-
-      const filtered: Record<string, unknown> = {};
-      for (const field of allowedFields) {
-        if (body[field] !== undefined) {
-          filtered[field] = body[field];
-        }
-      }
-
-      if (filtered.isWarmup !== undefined) {
-        if (filtered.isWarmup) {
-          filtered.warmupStartedAt = new Date();
-        } else {
-          filtered.warmupStartedAt = null;
-        }
-      }
-
-      await ConnectionModel.updateEmailSettings(accountId, context.workspaceId, context.userId, filtered);
-      return NextResponse.json({ success: true, message: 'Email settings updated successfully.' });
-    } catch (err: unknown) {
-      const errMsg = err instanceof Error ? err.message : String(err);
-      return NextResponse.json({ error: errMsg }, { status: 500 });
-    }
-  }
-
-  static async handleTestEmailConnection(request: Request): Promise<NextResponse> {
-    try {
-      const body = await request.json();
-      const { smtpHost, smtpPort, smtpSsl, smtpLogin, smtpPassword } = body;
-
-      if (!smtpHost || !smtpPort || !smtpLogin || !smtpPassword) {
-        return NextResponse.json({ error: 'Missing SMTP connection settings.' }, { status: 400 });
-      }
-
-      const transporter = nodemailer.createTransport({
-        host: smtpHost,
-        port: parseInt(smtpPort, 10),
-        secure: smtpSsl === true || smtpSsl === 'true',
-        auth: {
-          user: smtpLogin,
-          pass: smtpPassword,
-        },
-        connectionTimeout: 10000,
-      });
-
-      await transporter.verify();
-      return NextResponse.json({ success: true, message: 'SMTP settings verified successfully.' });
-    } catch (err: unknown) {
-      const errMsg = err instanceof Error ? err.message : String(err);
-      return NextResponse.json({ success: false, error: errMsg }, { status: 400 });
     }
   }
 }

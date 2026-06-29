@@ -6,6 +6,8 @@ export const LinkedInConnectSchema = z.object({
   liA: z.string().optional(),
   userAgent: z.string().min(1),
   proxyUrl: z.string().url().optional(),
+  proxyCountry: z.string().length(2).optional(),
+  accountType: z.enum(['classic', 'sales_navigator', 'recruiter']).optional(),
 });
 
 export const EmailConnectSchema = z.object({
