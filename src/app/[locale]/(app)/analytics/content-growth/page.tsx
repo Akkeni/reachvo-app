@@ -4,11 +4,16 @@ import { useState } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { StatCard } from "@/components/app/stat-card";
-import { LineSeries } from "@/components/app/charts";
 import { Users, Eye, TrendingUp, FileText, Sparkles, UserPlus, Flame } from "lucide-react";
 import { growthSeries } from "@/lib/mock";
 import { postAnalytics } from "@/lib/crm-mock";
 import { cn } from "@/lib/utils";
+import dynamic from "next/dynamic";
+
+const LineSeries = dynamic(
+  () => import("@/components/app/charts").then((mod) => mod.LineSeries),
+  { ssr: false }
+);
 
 export default function ContentGrowthPage() {
   const [filter, setFilter] = useState<"all" | "outliers" | "scheduled">("all");

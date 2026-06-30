@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect, useRef } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import {
   Check,
@@ -9,24 +9,43 @@ import {
   ChevronLeft,
   X,
   Sparkles,
+  ChevronsUpDown,
+  Loader2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Command, CommandInput, CommandList, CommandEmpty, CommandGroup, CommandItem } from "@/components/ui/command";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { cn } from "@/lib/utils";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import * as z from "zod";
 
+import { CampaignProvider, useCampaign } from "@/context/CampaignContext";
+import { LeadsStep, LeadSourceDialog, importSampleLeads } from "./components/leads-step";
+import type { Lead } from "./components/leads-step";
+import { TemplateStep } from "./components/template-step";
+import { SettingsStep } from "./components/settings-step";
+import { SequenceStep } from "./components/sequence-step";
+import type { SeqStep } from "./components/sequence-step/node-types";
+import { isStepConfigComplete } from "./components/sequence-step/node-types";
+import { CAMPAIGN_TEMPLATES } from "@/lib/templates-data";
+
 const wizardSchema = z.object({
   name: z.string().min(2, { message: "Campaign name must be at least 2 characters." }).max(80),
-  folder: z.string().optional(),
-  tags: z.string().optional(),
 });
 
 type WizardFormValues = z.infer<typeof wizardSchema>;
-
 type StepId = "details" | "leads" | "template" | "sequence" | "settings";
 
 const STEPS: { id: StepId; label: string; description: string }[] = [
@@ -37,15 +56,6 @@ const STEPS: { id: StepId; label: string; description: string }[] = [
   { id: "settings", label: "Schedule", description: "Launch settings" },
 ];
 
-import { LeadsStep, LeadSourceDialog, importSampleLeads } from "./components/leads-step";
-import type { Lead } from "./components/leads-step";
-import { TemplateStep } from "./components/template-step";
-import { SettingsStep } from "./components/settings-step";
-import { SequenceStep } from "./components/sequence-step";
-import type { SeqStep } from "./components/sequence-step/node-types";
-import { CAMPAIGN_TEMPLATES } from "@/lib/templates-data";
-
-// DEFAULT_SEQUENCE — uses valid StepKind values that match DB typeName directly
 const DEFAULT_SEQUENCE: SeqStep[] = [
   {
     id: "s1",
@@ -81,14 +91,60 @@ const DEFAULT_SEQUENCE: SeqStep[] = [
   },
 ];
 
-// Bumped cache key to invalidate nested format caches
 const LOCAL_STORAGE_KEY = "reachvo_campaign_wizard_draft_v2";
 
 export default function NewCampaignWizardPage() {
+  return (
+    <CampaignProvider>
+      <CampaignWizardInner />
+    </CampaignProvider>
+  );
+}
+
+function CampaignWizardInner() {
   const router = useRouter();
-  const [step, setStep] = useState<StepId>("details");
+  const {
+    campaignId,
+    setCampaignId,
+    campaignName,
+    setCampaignName,
+    folderId,
+    setFolderId,
+    selectedTags,
+    setSelectedTags,
+    currentStep,
+    setCurrentStep,
+    setSequenceSteps,
+    sequenceSteps,
+    setRecipients,
+    recipients,
+    scheduleMode,
+    scheduleDate,
+    scheduleTimezone,
+    scheduleId: contextScheduleId,
+    setScheduleSettings,
+    createDraftCampaign,
+    saveSequence,
+    assignRecipients,
+    submitSchedule,
+    loadCampaignDraft,
+    resetWizard,
+  } = useCampaign();
+
+  const searchParams = useSearchParams();
+  const editId = searchParams?.get("id") || searchParams?.get("edit");
+
+  const step = STEPS[currentStep].id;
+  const setStep = (id: StepId) => {
+    const targetIdx = STEPS.findIndex(s => s.id === id);
+    if (targetIdx !== -1) {
+      setCurrentStep(targetIdx);
+    }
+  };
+
   const [loading, setLoading] = useState(false);
-  const idx = STEPS.findIndex((s) => s.id === step);
+  const [draftLoading, setDraftLoading] = useState(!!editId && !campaignId);
+  const idx = currentStep;
 
   // Form hooks for details validation
   const {
@@ -100,21 +156,24 @@ export default function NewCampaignWizardPage() {
   } = useForm<WizardFormValues>({
     resolver: zodResolver(wizardSchema),
     defaultValues: {
-      name: "",
-      folder: "",
-      tags: "",
+      name: campaignName || "",
     },
   });
 
   const nameVal = watch("name");
-  const folderVal = watch("folder");
-  const tagsVal = watch("tags");
+
+  const [dbFolders, setDbFolders] = useState<{ id: string; name: string }[]>([]);
+  const [dbTags, setDbTags] = useState<{ id: string; name: string }[]>([]);
+  const [creatingNewFolder, setCreatingNewFolder] = useState(false);
+  const [newFolderNameValue, setNewFolderNameValue] = useState("");
+  const [tagSearch, setTagSearch] = useState("");
+  const [tagPopoverOpen, setTagPopoverOpen] = useState(false);
 
   // Step 2 leads state
   const [leads, setLeads] = useState<Lead[]>([]);
   const [sourceOpen, setSourceOpen] = useState(false);
   const [sourceStep, setSourceStep] = useState<number>(1);
-  const [pickedSource, setPickedSource] = useState<string>("search");
+  const [pickedSource, setPickedSource] = useState<string>("crm_list");
   const [sourceUrl, setSourceUrl] = useState("");
   const [maxProfiles, setMaxProfiles] = useState<"max" | "custom">("max");
   const [customCount, setCustomCount] = useState(100);
@@ -137,7 +196,7 @@ export default function NewCampaignWizardPage() {
 
   const hasRestored = useRef(false);
 
-  // Load step types and default schedule from DB on mount
+  // Load step types, default schedule, folders and tags from DB on mount
   useEffect(() => {
     async function loadStepTypes() {
       try {
@@ -159,10 +218,8 @@ export default function NewCampaignWizardPage() {
           const data = json.data || [];
           if (data.length > 0) {
             const defaultSchedule = data.find((s: any) => s.isDefault) ?? data[0];
-            // Only set if still uninitialized (sentinel value "")
             setScheduleId((prev) => (prev === "" ? defaultSchedule.id : prev));
           } else {
-            // No schedules in DB, set to null
             setScheduleId((prev) => (prev === "" ? null : prev));
           }
         }
@@ -171,9 +228,144 @@ export default function NewCampaignWizardPage() {
       }
     }
 
+    async function loadFoldersAndTags() {
+      try {
+        const [fRes, tRes] = await Promise.all([
+          fetch("/api/campaigns/folders"),
+          fetch("/api/campaigns/tags"),
+        ]);
+        if (fRes.ok) {
+          const json = await fRes.json();
+          if (json.success && Array.isArray(json.data)) setDbFolders(json.data);
+        }
+        if (tRes.ok) {
+          const json = await tRes.json();
+          if (json.success && Array.isArray(json.data)) setDbTags(json.data);
+        }
+      } catch (err) {
+        console.error("Failed to load folders/tags:", err);
+      }
+    }
+
     loadStepTypes();
     loadDefaultSchedule();
+    loadFoldersAndTags();
   }, []);
+
+  // Sync context details back to form fields when loaded
+  useEffect(() => {
+    if (campaignName) setValue("name", campaignName);
+  }, [campaignName, setValue]);
+
+  // Load campaign draft if id is passed in search query
+  const loadInitiatedRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (editId && !campaignId && loadInitiatedRef.current !== editId) {
+      loadInitiatedRef.current = editId;
+      setDraftLoading(true);
+      loadCampaignDraft(editId).then((success) => {
+        if (success) {
+          toast.success("Loaded campaign draft for editing");
+        } else {
+          toast.error("Failed to load campaign draft");
+        }
+        setDraftLoading(false);
+      });
+    }
+  }, [editId, campaignId, loadCampaignDraft]);
+
+  // Sync loaded draft sequence steps and recipients to local states
+  useEffect(() => {
+    if (campaignId) {
+      if (recipients && recipients.length > 0) {
+        setLeads(recipients.map((r: any) => ({
+          id: r.id,
+          name: r.name,
+          title: r.title || 'Prospect',
+          company: r.company || 'Unknown',
+          email: r.email,
+          linkedinUrl: r.linkedin
+        })));
+      }
+      if (sequenceSteps && sequenceSteps.length > 0) {
+        setSequence(sequenceSteps.map((s: any) => ({
+          id: s.tempId || s.id || '',
+          kind: s.stepType?.key || s.step_type_id,
+          label: s.label || '',
+          branch: s.branch || 'main',
+          parent_step_id: s.parent_step_id || null,
+          delayDays: s.delayTime ?? 0,
+          delayUnit: s.delayUnit || 'days',
+          config_data: s.config_data || {}
+        })));
+      }
+    }
+  }, [campaignId, recipients, sequenceSteps]);
+
+  // Clean up session storage and context on page unmount (routing away)
+  useEffect(() => {
+    let isUnloading = false;
+    const handleBeforeUnload = () => {
+      isUnloading = true;
+    };
+    window.addEventListener("beforeunload", handleBeforeUnload);
+
+    return () => {
+      window.removeEventListener("beforeunload", handleBeforeUnload);
+      if (!isUnloading) {
+        sessionStorage.removeItem(LOCAL_STORAGE_KEY);
+        resetWizard();
+      }
+    };
+  }, [resetWizard]);
+
+  // Synchronize local sequence edits back to context
+  const prevSeqRef = useRef("");
+  useEffect(() => {
+    const formattedSteps = sequence.map(s => {
+      const dbType = stepTypes.find(t => t.key === s.kind);
+      return {
+        id: s.id.startsWith('s') || s.id.startsWith('step_') ? undefined : s.id,
+        tempId: s.id,
+        step_type_id: dbType ? dbType.id : s.kind,
+        delayTime: s.delayDays,
+        delayUnit: s.delayUnit,
+        config_data: s.config_data,
+        branch: s.branch,
+        parent_step_id: s.parent_step_id || undefined,
+        label: s.label
+      };
+    });
+    
+    const nextSerialized = JSON.stringify(formattedSteps);
+    if (prevSeqRef.current !== nextSerialized) {
+      prevSeqRef.current = nextSerialized;
+      setSequenceSteps(formattedSteps);
+    }
+  }, [sequence, setSequenceSteps]);
+
+  // Synchronize local leads back to context
+  const prevLeadsRef = useRef("");
+  useEffect(() => {
+    const formattedRecipients = leads.map(l => {
+      const name = l.name || 'Prospect';
+      return {
+        id: l.id,
+        name,
+        firstName: name.split(' ')[0] || 'Prospect',
+        lastName: name.split(' ').slice(1).join(' ') || undefined,
+        workEmail: l.email,
+        company: l.company,
+        title: l.title
+      };
+    });
+    
+    const nextSerialized = JSON.stringify(formattedRecipients);
+    if (prevLeadsRef.current !== nextSerialized) {
+      prevLeadsRef.current = nextSerialized;
+      setRecipients(formattedRecipients);
+    }
+  }, [leads, setRecipients]);
 
   // Load wizard cache from sessionStorage on mount
   useEffect(() => {
@@ -183,9 +375,16 @@ export default function NewCampaignWizardPage() {
       const cached = sessionStorage.getItem(LOCAL_STORAGE_KEY);
       if (cached) {
         const parsed = JSON.parse(cached);
-        if (parsed.name) setValue("name", parsed.name);
-        if (parsed.folder) setValue("folder", parsed.folder);
-        if (parsed.tags) setValue("tags", parsed.tags);
+        if (parsed.name) {
+          setValue("name", parsed.name);
+          setCampaignName(parsed.name);
+        }
+        if (parsed.folderId) {
+          setFolderId(parsed.folderId);
+        }
+        if (parsed.tags && Array.isArray(parsed.tags)) {
+          setSelectedTags(parsed.tags);
+        }
         if (parsed.leads) setLeads(parsed.leads);
         if (parsed.templateId) setTemplateId(parsed.templateId);
         if (parsed.sequence) setSequence(parsed.sequence);
@@ -196,35 +395,27 @@ export default function NewCampaignWizardPage() {
         if (parsed.trackOpens !== undefined) setTrackOpens(parsed.trackOpens);
         if (parsed.trackClicks !== undefined) setTrackClicks(parsed.trackClicks);
         if (parsed.scheduleId !== undefined) setScheduleId(parsed.scheduleId);
+        if (parsed.campaignId) setCampaignId(parsed.campaignId);
         toast.info("Restored campaign configuration draft from session cache");
       }
     } catch (e) {
       console.error("Failed to restore wizard cache", e);
     }
-  }, [setValue]);
+  }, [setValue, setCampaignId, setCampaignName, setFolderId, setSelectedTags]);
 
-  // Save wizard state to sessionStorage when states change.
-  // Attachments contain base64-encoded file data which can be several MB — we
-  // intentionally strip the `data` field before persisting to avoid hitting the
-  // browser's ~5 MB sessionStorage quota.
+  // Save wizard state to sessionStorage when states change
   useEffect(() => {
     try {
-      // Strip base64 data URIs from HTML body content and attachment data fields
-      // before persisting to sessionStorage to stay within the ~5 MB quota.
-      // NOTE: We deliberately avoid regex on large strings — running .replace() with a
-      // greedy regex over a 26 MB base64 blob causes a RangeError (call stack overflow).
-      // Instead we use a safe indexOf scan that never recurses.
-      const MAX_FIELD_CHARS = 200_000; // ~200 KB — anything larger is binary data, not text
+      const MAX_FIELD_CHARS = 200_000;
       const PLACEHOLDER = 'src="[inline-media-stripped]"';
       const stripBase64FromHtml = (html: string): string => {
-        if (html.length > MAX_FIELD_CHARS) return ""; // bail — it's binary, not text
-        // Safe, non-regex scan for data URIs
+        if (html.length > MAX_FIELD_CHARS) return "";
         let result = "";
         let cursor = 0;
         while (cursor < html.length) {
           const start = html.indexOf('src="data:', cursor);
           if (start === -1) { result += html.slice(cursor); break; }
-          const end = html.indexOf('"', start + 10); // find closing quote after src="data:
+          const end = html.indexOf('"', start + 10);
           if (end === -1) { result += html.slice(cursor); break; }
           result += html.slice(cursor, start) + PLACEHOLDER;
           cursor = end + 1;
@@ -237,14 +428,12 @@ export default function NewCampaignWizardPage() {
         config_data: step.config_data
           ? {
               ...step.config_data,
-              // Strip base64 data URIs from all string fields (e.g. email body HTML)
               ...Object.fromEntries(
                 Object.entries(step.config_data).map(([k, v]) => [
                   k,
                   typeof v === "string" ? stripBase64FromHtml(v) : v,
                 ])
               ),
-              // Strip attachment binary data
               attachments: (step.config_data.attachments || []).map(
                 ({ data: _omit, ...meta }: { data: string; [key: string]: any }) => meta
               ),
@@ -254,8 +443,8 @@ export default function NewCampaignWizardPage() {
 
       const draft = {
         name: nameVal,
-        folder: folderVal,
-        tags: tagsVal,
+        folderId,
+        tags: selectedTags,
         leads,
         templateId,
         sequence: sanitizedSequence,
@@ -266,14 +455,60 @@ export default function NewCampaignWizardPage() {
         trackOpens,
         trackClicks,
         scheduleId,
+        campaignId,
       };
       sessionStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(draft));
     } catch (e) {
       console.error("Failed to save campaign wizard draft to sessionStorage:", e);
     }
-  }, [nameVal, folderVal, tagsVal, leads, templateId, sequence, schedule, date, time, tz, trackOpens, trackClicks, scheduleId]);
+  }, [nameVal, folderId, selectedTags, creatingNewFolder, newFolderNameValue, leads, templateId, sequence, schedule, date, time, tz, trackOpens, trackClicks, scheduleId, campaignId]);
 
-  function go(dir: 1 | -1) {
+  async function go(dir: 1 | -1) {
+    if (dir === 1) {
+      if (step === "details") {
+        if (!nameVal.trim()) {
+          toast.error("Please enter a campaign name.");
+          return;
+        }
+        setCampaignName(nameVal);
+        
+        setLoading(true);
+        try {
+          const draftId = await createDraftCampaign(
+            nameVal,
+            creatingNewFolder ? null : folderId,
+            selectedTags,
+            creatingNewFolder ? newFolderNameValue : undefined
+          );
+          if (!draftId) return; // Halt if draft initialization fails
+        } catch (err: any) {
+          toast.error("Failed to initialize draft: " + err.message);
+          return;
+        } finally {
+          setLoading(false);
+        }
+      } else if (step === "sequence") {
+        const validation = validateSequence(sequence);
+        if (!validation.valid) {
+          validation.errors.forEach(err => toast.warning(err));
+          return;
+        }
+
+        setLoading(true);
+        try {
+          const saved = await saveSequence();
+          if (!saved) {
+            toast.error("Failed to save sequence configuration.");
+            return;
+          }
+        } catch (err: any) {
+          toast.error("Error saving sequence: " + err.message);
+          return;
+        } finally {
+          setLoading(false);
+        }
+      }
+    }
     const next = STEPS[Math.min(STEPS.length - 1, Math.max(0, idx + dir))];
     setStep(next.id);
   }
@@ -282,107 +517,81 @@ export default function NewCampaignWizardPage() {
     if (step === "details") return nameVal.trim().length > 1;
     if (step === "leads") return leads.length > 0;
     if (step === "template") return templateId !== null;
-    if (step === "sequence") return sequence.length > 0;
+    if (step === "sequence") return sequence.length > 0 && validateSequence(sequence).valid;
     return true;
   }
 
-  // Maps flat sequence steps to backend — step.kind IS the DB typeName now.
-  // Only "delay" maps to the DB value "wait"; all others pass through directly.
-  function mapStepsToBackend(seq: SeqStep[], stepTypes: any[]): any[] {
-    return seq.map((step) => {
-      const dbTypeName: string = step.kind === "condition" && step.conditionType ? step.conditionType : step.kind;
+  function validateSequence(seq: SeqStep[]): { valid: boolean; errors: string[] } {
+    const errors: string[] = [];
+    if (seq.length === 0) {
+      return { valid: false, errors: ["Sequence cannot be empty."] };
+    }
 
-      const matchedType = stepTypes.find((t: any) => t.typeName === dbTypeName);
-      const stepTypeId = matchedType ? matchedType.id : (stepTypes[0]?.id || "default_id");
+    for (const step of seq) {
+      if (!isStepConfigComplete(step)) {
+        errors.push(`Step "${step.label || step.kind}" needs configuration.`);
+      }
 
-      return {
-        tempId: step.id,
-        step_type_id: stepTypeId,
-        parent_step_id: step.parent_step_id,
-        branch: step.branch === "main" ? undefined : step.branch,
-        delay_time: step.delayDays || 0,
-        delay_unit: step.delayUnit || "days",
-        config_data: step.config_data || {},
-      };
-    });
+      if (step.kind === "condition") {
+        const yesBranchChildren = seq.filter(s => s.parent_step_id === step.id && s.branch === "yes");
+        const noBranchChildren = seq.filter(s => s.parent_step_id === step.id && s.branch === "no");
+        
+        if (yesBranchChildren.length === 0) {
+          errors.push(`Condition "${step.label}" is missing a step in the 'Yes' branch.`);
+        }
+        if (noBranchChildren.length === 0) {
+          errors.push(`Condition "${step.label}" is missing a step in the 'No' branch.`);
+        }
+      }
+    }
+
+    return {
+      valid: errors.length === 0,
+      errors
+    };
   }
 
-  // Unified submission helper (Fixes DRY violation)
   async function submitCampaign(mode: "launch" | "draft") {
     setLoading(true);
     try {
-      // 1. Create campaign
-      const resCampaign = await fetch("/api/campaigns", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          name: nameVal,
-          newFolderName: folderVal || undefined,
-          tags: tagsVal ? tagsVal.split(",").map((t) => ({ name: t.trim() })) : [],
-        }),
-      });
-      const campaignJson = await resCampaign.json();
-      if (!resCampaign.ok || !campaignJson.success) {
-        throw new Error(campaignJson.error || "Failed to create campaign");
-      }
-      const createdCampaignId = campaignJson.data.id;
-
-      // 2. Fetch available step types
-      const resTypes = await fetch("/api/campaigns/steps/types");
-      const typesJson = await resTypes.json();
-      if (!resTypes.ok || !typesJson.success) {
-        throw new Error("Failed to load step types");
-      }
-      const stepTypes = typesJson.data;
-
-      // 3. Map flat steps directly
-      const mappedSteps = mapStepsToBackend(sequence, stepTypes);
-
-      // 4. Save sequence
-      const resSequence = await fetch(`/api/campaigns/${createdCampaignId}/save-sequence`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ steps: mappedSteps }),
-      });
-      const seqJson = await resSequence.json();
-      if (!resSequence.ok || !seqJson.success) {
-        throw new Error("Failed to save campaign sequence steps");
-      }
-
-      // 5. Enroll leads
-      const resAssign = await fetch(`/api/campaigns/${createdCampaignId}/assign-contacts`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          contacts: leads.map((l) => ({
-            name: l.name,
-            email: l.email || null,
-            company: l.company || null,
-            title: l.title || null,
-          })),
-        }),
-      });
-      const assignJson = await resAssign.json();
-      if (!resAssign.ok || !assignJson.success) {
-        throw new Error(assignJson.error || "Failed to enroll leads in campaign");
-      }
-
-      // 6. Schedule if launched
-      if (mode === "launch") {
-        const resLaunch = await fetch(`/api/campaigns/${createdCampaignId}/schedule`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
+      // 1. Create/Update campaign
+      let activeCampaignId = campaignId;
+      if (!activeCampaignId) {
+        setCampaignName(nameVal);
+        
+        const createdId = await createDraftCampaign(
+          nameVal,
+          creatingNewFolder ? null : folderId,
+          selectedTags,
+          creatingNewFolder ? newFolderNameValue : undefined
+        );
+        if (!createdId) throw new Error("Failed to create campaign draft");
+        activeCampaignId = createdId;
+      } else {
+        const updateRes = await fetch(`/api/campaigns/${activeCampaignId}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            mode: schedule,
-            date: date || undefined,
-            timezone: tz,
-            schedule_id: scheduleId || undefined,
-          }),
+            name: nameVal,
+            folderId: creatingNewFolder ? undefined : (folderId || null),
+            tags: selectedTags.map(t => ({ id: t.id, name: t.name }))
+          })
         });
-        const launchJson = await resLaunch.json();
-        if (!resLaunch.ok || !launchJson.success) {
-          throw new Error("Failed to launch campaign");
-        }
+        if (!updateRes.ok) throw new Error("Failed to update campaign details");
+      }
+
+      // 4. Schedule campaign if mode === "launch"
+      if (mode === "launch") {
+        const scheduleParams = {
+          mode: schedule,
+          date: date || undefined,
+          timezone: tz,
+          scheduleId: scheduleId
+        };
+        setScheduleSettings(scheduleParams);
+
+        const scheduled = await submitSchedule(scheduleParams);
+        if (!scheduled) throw new Error("Failed to launch campaign");
 
         toast.success("Campaign launched successfully", {
           description: `${nameVal} • ${leads.length} prospects enrolled`,
@@ -391,8 +600,8 @@ export default function NewCampaignWizardPage() {
         toast.success("Draft campaign configuration saved");
       }
 
-      sessionStorage.removeItem(LOCAL_STORAGE_KEY);
-      router.push("/outreach/linkedin");
+      resetWizard();
+      router.push("/outreach");
     } catch (err: any) {
       toast.error(err.message || `Failed to ${mode} campaign`);
     } finally {
@@ -401,8 +610,9 @@ export default function NewCampaignWizardPage() {
   }
 
   function handleCancelWizard() {
+    resetWizard();
     sessionStorage.removeItem(LOCAL_STORAGE_KEY);
-    router.push("/outreach/linkedin");
+    router.push("/outreach");
   }
 
   function applyTemplate(id: string) {
@@ -412,12 +622,20 @@ export default function NewCampaignWizardPage() {
     } else {
       const found = CAMPAIGN_TEMPLATES.find((t) => t.id === id);
       if (found) {
-        // Deep clone steps to avoid reference sharing
         setSequence(JSON.parse(JSON.stringify(found.steps)));
       } else {
         setSequence(DEFAULT_SEQUENCE);
       }
     }
+  }
+
+  if (draftLoading) {
+    return ( 
+      <div className="flex h-[60vh] flex-col items-center justify-center space-y-4">
+        <Loader2 className="h-10 w-10 animate-spin text-primary" />
+        <p className="text-sm text-muted-foreground animate-pulse">Loading campaign draft details...</p>
+      </div>
+    );
   }
 
   return (
@@ -499,13 +717,163 @@ export default function NewCampaignWizardPage() {
                   )}
                 </div>
                 <div className="grid gap-5 md:grid-cols-2">
+                  {/* ── Folder selector ── */}
                   <div className="space-y-2">
-                    <Label htmlFor="folder">Folder</Label>
-                    <Input id="folder" placeholder="e.g., Q1 prospecting" {...register("folder")} />
+                    <Label htmlFor="folder-select">Folder <span className="text-muted-foreground font-normal">(optional)</span></Label>
+                    {!creatingNewFolder ? (
+                      <Select
+                        value={folderId ?? ""}
+                        onValueChange={(val) => {
+                          if (val === "__new__") {
+                            setCreatingNewFolder(true);
+                            setFolderId(null);
+                          } else {
+                            setFolderId(val || null);
+                          }
+                        }}
+                      >
+                        <SelectTrigger id="folder-select" className="w-full">
+                          <SelectValue placeholder="Select a folder…" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="">No folder</SelectItem>
+                          {dbFolders.map((f) => (
+                            <SelectItem key={f.id} value={f.id}>{f.name}</SelectItem>
+                          ))}
+                          <SelectItem value="__new__" className="text-primary font-medium">+ Create new folder…</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    ) : (
+                      <div className="flex gap-2">
+                        <Input
+                          id="new-folder-input"
+                          autoFocus
+                          placeholder="New folder name…"
+                          value={newFolderNameValue}
+                          onChange={(e) => setNewFolderNameValue(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") e.preventDefault();
+                            if (e.key === "Escape") { setCreatingNewFolder(false); setNewFolderNameValue(""); }
+                          }}
+                        />
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          className="shrink-0"
+                          aria-label="Cancel new folder"
+                          onClick={() => { setCreatingNewFolder(false); setNewFolderNameValue(""); }}
+                        >
+                          <X className="h-4 w-4" />
+                        </Button>
+                      </div>
+                    )}
                   </div>
+
+                  {/* ── Tags multi-select ── */}
                   <div className="space-y-2">
-                    <Label htmlFor="tags">Tags</Label>
-                    <Input id="tags" placeholder="saas, founders, q1" {...register("tags")} />
+                    <Label htmlFor="tags-trigger">Tags <span className="text-muted-foreground font-normal">(optional)</span></Label>
+                    <Popover open={tagPopoverOpen} onOpenChange={setTagPopoverOpen}>
+                      <PopoverTrigger asChild>
+                        <Button
+                          id="tags-trigger"
+                          type="button"
+                          variant="outline"
+                          role="combobox"
+                          aria-expanded={tagPopoverOpen}
+                          className={cn("w-full justify-between font-normal", selectedTags.length === 0 && "text-muted-foreground")}
+                        >
+                          {selectedTags.length > 0
+                            ? `${selectedTags.length} tag${selectedTags.length > 1 ? "s" : ""} selected`
+                            : "Select or create tags…"}
+                          <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
+                        </Button>
+                      </PopoverTrigger>
+                      <PopoverContent className="w-72 p-0" align="start">
+                        <Command>
+                          <CommandInput
+                            placeholder="Search or create tag…"
+                            value={tagSearch}
+                            onValueChange={setTagSearch}
+                          />
+                          <CommandList>
+                            <CommandEmpty>
+                              {tagSearch.trim() ? (
+                                <button
+                                  type="button"
+                                  className="flex w-full items-center gap-2 px-3 py-2 text-sm text-primary hover:bg-accent cursor-pointer"
+                                  onClick={() => {
+                                    const name = tagSearch.trim();
+                                    if (!name || selectedTags.some((t) => t.name.toLowerCase() === name.toLowerCase())) return;
+                                    setSelectedTags([...selectedTags, { name }]);
+                                    setTagSearch("");
+                                  }}
+                                >
+                                  <span className="font-medium">+ Create tag</span> &ldquo;{tagSearch.trim()}&rdquo;
+                                </button>
+                              ) : (
+                                <span className="px-3 py-2 text-sm text-muted-foreground">No tags found.</span>
+                              )}
+                            </CommandEmpty>
+                            <CommandGroup>
+                              {dbTags
+                                .filter((t) => t.name.toLowerCase().includes(tagSearch.toLowerCase()))
+                                .map((t) => {
+                                  const isSelected = selectedTags.some((s) => s.name.toLowerCase() === t.name.toLowerCase());
+                                  return (
+                                    <CommandItem
+                                      key={t.id}
+                                      value={t.name}
+                                      onSelect={() => {
+                                        if (isSelected) {
+                                          setSelectedTags(selectedTags.filter((s) => s.name.toLowerCase() !== t.name.toLowerCase()));
+                                        } else {
+                                          setSelectedTags([...selectedTags, { id: t.id, name: t.name }]);
+                                        }
+                                      }}
+                                    >
+                                      <Check className={cn("mr-2 h-4 w-4", isSelected ? "opacity-100" : "opacity-0")} />
+                                      {t.name}
+                                    </CommandItem>
+                                  );
+                                })}
+                              {tagSearch.trim() && !dbTags.some((t) => t.name.toLowerCase() === tagSearch.toLowerCase()) && (
+                                <CommandItem
+                                  value={`__create__${tagSearch}`}
+                                  onSelect={() => {
+                                    const name = tagSearch.trim();
+                                    if (!name || selectedTags.some((t) => t.name.toLowerCase() === name.toLowerCase())) return;
+                                    setSelectedTags([...selectedTags, { name }]);
+                                    setTagSearch("");
+                                  }}
+                                  className="text-primary font-medium"
+                                >
+                                  <span className="mr-2">+</span> Create &ldquo;{tagSearch.trim()}&rdquo;
+                                </CommandItem>
+                              )}
+                            </CommandGroup>
+                          </CommandList>
+                        </Command>
+                      </PopoverContent>
+                    </Popover>
+                    {/* Tag badges */}
+                    {selectedTags.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5 pt-1">
+                        {selectedTags.map((tag) => (
+                          <Badge key={tag.name} variant="secondary" className="gap-1 pr-1">
+                            {tag.name}
+                            <button
+                              type="button"
+                              aria-label={`Remove tag ${tag.name}`}
+                              className="ml-0.5 rounded-full hover:bg-muted-foreground/20 p-0.5"
+                              onClick={() => setSelectedTags(selectedTags.filter((t) => t.name !== tag.name))}
+                            >
+                              <X className="h-3 w-3" />
+                            </button>
+                          </Badge>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 </div>
               </div>
@@ -571,17 +939,35 @@ export default function NewCampaignWizardPage() {
           importSampleLeads(count, setLeads);
           setSourceOpen(false);
         }}
-        onCSVImport={(parsedLeads) => {
+        onCSVImport={async (parsedLeads) => {
           setLeads((prev) => [...prev, ...parsedLeads]);
-          toast.success(`Successfully imported ${parsedLeads.length} leads from CSV.`);
+          toast.success(`Successfully imported ${parsedLeads.length} leads.`);
           setSourceOpen(false);
+
+          if (campaignId) {
+            try {
+              const formatted = parsedLeads.map(l => {
+                const name = l.name || 'Prospect';
+                return {
+                  id: l.id,
+                  name,
+                  firstName: name.split(' ')[0] || 'Prospect',
+                  lastName: name.split(' ').slice(1).join(' ') || undefined,
+                  workEmail: l.email,
+                  company: l.company,
+                  title: l.title
+                };
+              });
+              await assignRecipients(formatted);
+            } catch (err) {
+              console.error("Failed to auto-assign imported leads to campaign:", err);
+            }
+          }
         }}
       />
     </div>
   );
 }
-
-/* ---------------- Stepper Component ---------------- */
 
 function Stepper({ currentIdx }: { currentIdx: number }) {
   return (

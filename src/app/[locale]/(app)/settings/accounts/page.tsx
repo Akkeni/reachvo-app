@@ -849,7 +849,8 @@ function AddAccountModal({ kind, onClose, onConnected, linkedinAccounts = [] }: 
         {
           key: "linkedin_cookie" as const,
           title: "Add via Extension",
-          desc: "Link using cookies retrieved from the browser extension.",
+          desc: "Link using cookies retrieved from the browser extension — no username or password required.",
+
           accent: "blue",
           icon: <Linkedin className="h-5 w-5" />,
           disabled: hasCookieAccount,
@@ -898,6 +899,8 @@ function AddAccountModal({ kind, onClose, onConnected, linkedinAccounts = [] }: 
                 <button
                   key={c.key}
                   disabled={isDisabled}
+                  aria-label={c.desc}
+                  title={c.desc}
                   onClick={() => { setChoice(c.key); setStep(2); }}
                   className={cn(
                     "rounded-xl border border-border/60 bg-card p-4 text-left transition-all duration-200 relative flex flex-col justify-between",

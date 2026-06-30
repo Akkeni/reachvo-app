@@ -735,6 +735,8 @@ model CampaignContact {
   @@index([workspaceId])
   @@index([campaignId])
   @@index([contactId])
+  @@index([status])
+  @@index([campaignId, status])
 }
 
 // ---------------------------------------------------------------------------
@@ -774,6 +776,10 @@ model CampaignContactProgress {
   @@index([campaignStepId])
   @@index([messageId])
   @@index([threadId])
+  @@index([status])
+  @@index([executedAt])
+  @@index([bouncedAt])
+  @@index([workspaceId, status])
 }
 
 // ---------------------------------------------------------------------------

@@ -64,7 +64,7 @@ export default function TasksPage() {
             const isOpen = expanded === t.id;
             return (
               <Card key={t.id} className={cn("border-border/60 transition-all duration-200", t.status === "overdue" && "border-l-4 border-l-red-500", isOpen && "ring-1 ring-primary/30")}>
-                <button onClick={() => { setExpanded(isOpen ? null : t.id); setNote(""); }} className="w-full text-left">
+                <div onClick={() => { setExpanded(isOpen ? null : t.id); setNote(""); }} className="w-full text-left cursor-pointer">
                   <CardContent className="flex items-center gap-3 p-4">
                     <span className={cn("h-2.5 w-2.5 rounded-full", dotColor[t.status])} />
                     <Avatar className="h-8 w-8"><AvatarFallback className="bg-gradient-primary text-xs text-primary-foreground">{t.initials}</AvatarFallback></Avatar>
@@ -84,7 +84,7 @@ export default function TasksPage() {
                       <ChevronDown className={cn("h-4 w-4 text-muted-foreground transition-transform duration-200", isOpen && "rotate-180")} />
                     </div>
                   </CardContent>
-                </button>
+                </div>
                 {isOpen && (
                   <div className="space-y-4 border-t border-border/60 bg-muted/10 p-4 animate-in slide-in-from-top-1 duration-200">
                     <div className="grid gap-3 sm:grid-cols-2">

@@ -4,7 +4,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { StatCard } from "@/components/app/stat-card";
 import { growthSeries } from "@/lib/mock";
 import { Users, TrendingUp, Send, MessageSquare, ArrowRight } from "lucide-react";
-import Link from "next/link";
+import { Link } from "@/i18n/navigation";
 import dynamic from "next/dynamic";
 
 const AreaSeries = dynamic(
@@ -13,14 +13,11 @@ const AreaSeries = dynamic(
 );
 
 const quickLinks = [
-  { href: "/analytics/growth", label: "Growth", desc: "Followers, impressions & engagement trend." },
-  { href: "/analytics/content", label: "Content", desc: "Top posts, formats and hook performance." },
-  { href: "/analytics/social", label: "Social Posts", desc: "Post-level analytics for LinkedIn." },
-  { href: "/analytics/campaigns", label: "Campaigns", desc: "Outreach campaign-level performance." },
-  { href: "/analytics/outreach", label: "Outreach", desc: "Replies, sends and pipeline progress." },
+  { href: "/analytics/outreach", label: "Outreach", desc: "Campaign performance, replies and bounces." },
+  { href: "/analytics/content-growth", label: "Content & Growth", desc: "Followers, impressions, top posts." },
 ];
 
-export default function AnalyticsOverviewPage() {
+export default function OverviewPage() {
   return (
     <div className="space-y-6">
       <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">

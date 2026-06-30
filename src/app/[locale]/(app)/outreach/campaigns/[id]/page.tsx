@@ -28,10 +28,10 @@ import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 
 const statusTone: Record<string, string> = {
-  Active: "bg-success/15 text-success",
-  Paused: "bg-warning/15 text-warning",
-  Draft: "bg-muted text-muted-foreground",
-  Completed: "bg-primary/15 text-primary",
+  active: "bg-success/15 text-success",
+  paused: "bg-warning/15 text-warning",
+  draft: "bg-muted text-muted-foreground",
+  completed: "bg-primary/20 text-primary",
 };
 
 const recipientTone: Record<RecipientStatus, string> = {
@@ -49,36 +49,114 @@ const recipientTone: Record<RecipientStatus, string> = {
 export default function CampaignDetailPage() {
   const params = useParams();
   const id = params.id as string;
-  const initial = useMemo(() => getCampaignDetail(id), [id]);
-  const [campaign, setCampaign] = useState(initial);
+  const [campaign, setCampaign] = useState<any>(null);
+  const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [sortBy, setSortBy] = useState<string>("name");
   const [activityFilter, setActivityFilter] = useState<string>("all");
 
-  const recipients = useMemo(() => {
-    let r = campaign.recipients.filter((x) =>
-      (statusFilter === "all" || x.status === statusFilter) &&
-      (search === "" || `${x.name} ${x.email ?? ""} ${x.linkedin ?? ""}`.toLowerCase().includes(search.toLowerCase()))
-    );
-    r = [...r].sort((a, b) => {
-      if (sortBy === "opens") return b.opens - a.opens;
-      if (sortBy === "replies") return b.replies - a.replies;
-      return a.name.localeCompare(b.name);
-    });
-    return r;
-  }, [campaign.recipients, search, statusFilter, sortBy]);
+  const [recipientsPage, setRecipientsPage] = useState(1);
+  const [recipientsLimit] = useState(50);
+  const [recipientsTotal, setRecipientsTotal] = useState(0);
 
-  const activities = campaign.activity.filter((a) => activityFilter === "all" || a.status === activityFilter);
+  const [activityPage, setActivityPage] = useState(1);
+  const [activityLimit] = useState(50);
+  const [activityTotal, setActivityTotal] = useState(0);
 
-  const togglePause = () => {
-    const next = campaign.status === "Active" ? "Paused" : "Active";
-    setCampaign({ ...campaign, status: next });
-    toast.success(`Campaign ${next === "Active" ? "resumed" : "paused"}`);
+  const [realRecipients, setRealRecipients] = useState<any[]>([]);
+  const [realActivities, setRealActivities] = useState<any[]>([]);
+
+  useState(() => {
+    async function loadCampaign() {
+      try {
+        const res = await fetch(`/api/campaigns/${id}?recipientsPage=${recipientsPage}&recipientsLimit=${recipientsLimit}`);
+        if (res.ok) {
+          const json = await res.json();
+          if (json.success) {
+            setCampaign(json.data);
+            setRealRecipients(json.data.recipients.items);
+            setRecipientsTotal(json.data.recipients.total);
+            setRealActivities(json.data.activity.items);
+            setActivityTotal(json.data.activity.total);
+          }
+        }
+      } catch (err) {
+        console.error("Error loading campaign", err);
+      } finally {
+        setLoading(false);
+      }
+    }
+    loadCampaign();
+  });
+
+  // Fetch recipients when query changes
+  const fetchRecipients = async () => {
+    try {
+      const res = await fetch(`/api/campaigns/${id}/recipients?page=${recipientsPage}&limit=${recipientsLimit}&search=${search}&status=${statusFilter === 'all' ? '' : statusFilter}&sort=${sortBy}`);
+      if (res.ok) {
+        const json = await res.json();
+        if (json.success) {
+          setRealRecipients(json.data.items);
+          setRecipientsTotal(json.data.total);
+        }
+      }
+    } catch (err) {
+      console.error("Error fetching recipients", err);
+    }
   };
 
-  const showEmail = campaign.channel === "Email" || campaign.channel === "Multi-channel";
-  const showLinkedIn = campaign.channel === "LinkedIn" || campaign.channel === "Multi-channel";
+  // Fetch activity when query changes
+  const fetchActivity = async () => {
+    try {
+      const res = await fetch(`/api/campaigns/${id}/timeline?page=${activityPage}&limit=${activityLimit}&filter=${activityFilter}`);
+      if (res.ok) {
+        const json = await res.json();
+        if (json.success) {
+          setRealActivities(json.data.items);
+          setActivityTotal(json.data.total);
+        }
+      }
+    } catch (err) {
+      console.error("Error fetching activity", err);
+    }
+  };
+
+  const togglePause = async () => {
+    const nextStatus = campaign.status === "Active" ? "paused" : "active";
+    try {
+      const res = await fetch(`/api/campaigns/${id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: nextStatus })
+      });
+      if (res.ok) {
+        setCampaign({ ...campaign, status: nextStatus.charAt(0).toUpperCase() + nextStatus.slice(1) });
+        toast.success(`Campaign ${nextStatus === "active" ? "resumed" : "paused"}`);
+      }
+    } catch (err) {
+      toast.error("Failed to update campaign status");
+    }
+  };
+
+  const showEmail = campaign?.channel === "email" || campaign?.channel === "multi";
+  const showLinkedIn = campaign?.channel === "linkedin" || campaign?.channel === "multi";
+
+  if (loading) {
+    return (
+      <div className="flex h-[50vh] items-center justify-center">
+        <Loader2 className="h-8 w-8 animate-spin text-primary" />
+      </div>
+    );
+  }
+
+  if (!campaign) {
+    return (
+      <div className="py-12 text-center text-muted-foreground">
+        Campaign not found.
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">
@@ -90,13 +168,15 @@ export default function CampaignDetailPage() {
         <div className="flex flex-col gap-4 border-b border-border/60 pb-6 lg:flex-row lg:items-start lg:justify-between">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <Badge className={statusTone[campaign.status]}>{campaign.status}</Badge>
-              <Badge variant="outline">{campaign.channel}</Badge>
+              <Badge variant="secondary" className={statusTone[campaign.status?.toLowerCase()] || "bg-muted text-muted-foreground hover:bg-muted"}>
+                <span className="capitalize">{campaign.status}</span>
+              </Badge>
+              <Badge variant="outline" className="capitalize text-foreground">{campaign.channel}</Badge>
               {campaign.folder && <Badge variant="outline" className="text-muted-foreground">Folder · {campaign.folder}</Badge>}
             </div>
-            <h1 className="mt-2 truncate text-2xl font-semibold tracking-tight md:text-3xl">{campaign.name}</h1>
+            <h1 className="mt-3 truncate text-2xl font-semibold tracking-tight md:text-3xl">{campaign.name}</h1>
             <p className="mt-1 text-xs text-muted-foreground">
-              Created {campaign.createdAt} · Updated {campaign.updatedAt}
+              Created {new Date(campaign.createdAt).toLocaleDateString()} · Updated {new Date(campaign.updatedAt).toLocaleDateString()}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -124,7 +204,16 @@ export default function CampaignDetailPage() {
                 </AlertDialogHeader>
                 <AlertDialogFooter>
                   <AlertDialogCancel>Cancel</AlertDialogCancel>
-                  <AlertDialogAction onClick={() => toast.success("Campaign deleted")} className="bg-destructive text-destructive-foreground">Delete</AlertDialogAction>
+                  <AlertDialogAction onClick={async () => {
+                    try {
+                      const res = await fetch(`/api/campaigns/${id}`, { method: 'DELETE' });
+                      if (res.ok) {
+                        toast.success("Campaign deleted");
+                      }
+                    } catch {
+                      toast.error("Failed to delete campaign");
+                    }
+                  }} className="bg-destructive text-destructive-foreground">Delete</AlertDialogAction>
                 </AlertDialogFooter>
               </AlertDialogContent>
             </AlertDialog>
@@ -136,8 +225,8 @@ export default function CampaignDetailPage() {
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <StatCard label="Enrolled" value={campaign.performance.enrolled.toLocaleString()} hint={`${campaign.performance.inQueue} in queue`} />
         <StatCard label="Dispatched" value={campaign.performance.dispatched.toLocaleString()} hint={`${campaign.performance.emailsSent} email · ${campaign.performance.linkedinActions} LinkedIn`} icon={Mail} />
-        <StatCard label="Reply rate" value={`${campaign.performance.replyRate}%`} delta={2.4} hint={`${campaign.performance.replies} replies`} icon={Reply} />
-        <StatCard label="Bounce rate" value={`${campaign.performance.bounceRate}%`} delta={-0.3} hint={`${campaign.performance.bounces} bounced`} icon={AlertTriangle} />
+        <StatCard label="Reply rate" value={`${Math.round(campaign.performance.replyRate)}%`} delta={2.4} hint={`${campaign.performance.replies} replies`} icon={Reply} />
+        <StatCard label="Bounce rate" value={`${Math.round(campaign.performance.bounceRate)}%`} delta={-0.3} hint={`${campaign.performance.bounces} bounced`} icon={AlertTriangle} />
       </div>
 
       <Tabs defaultValue="overview" className="space-y-4">
@@ -167,7 +256,7 @@ export default function CampaignDetailPage() {
             <Card className="border-border/60">
               <CardHeader><CardTitle className="text-base">Lifecycle progress</CardTitle></CardHeader>
               <CardContent className="space-y-3">
-                {campaign.progress.map((p) => (
+                {campaign.progress.map((p: any) => (
                   <div key={p.stage}>
                     <div className="mb-1 flex items-center justify-between text-xs">
                       <span className="font-medium">{p.stage}</span>
@@ -222,13 +311,13 @@ export default function CampaignDetailPage() {
         <TabsContent value="recipients" className="space-y-4">
           <Card className="border-border/60">
             <CardHeader className="flex flex-col gap-3 space-y-0 sm:flex-row sm:items-center sm:justify-between">
-              <CardTitle className="text-base">Recipients ({recipients.length})</CardTitle>
+              <CardTitle className="text-base">Recipients ({recipientsTotal})</CardTitle>
               <div className="flex flex-wrap items-center gap-2">
                 <div className="relative">
                   <Search className="absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
-                  <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search prospects…" className="h-8 w-56 pl-7" />
+                  <Input value={search} onChange={(e) => { setSearch(e.target.value); setRecipientsPage(1); }} placeholder="Search prospects…" className="h-8 w-56 pl-7" />
                 </div>
-                <Select value={statusFilter} onValueChange={setStatusFilter}>
+                <Select value={statusFilter} onValueChange={(val) => { setStatusFilter(val); setRecipientsPage(1); }}>
                   <SelectTrigger className="h-8 w-40"><SelectValue /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="all">All statuses</SelectItem>
@@ -237,7 +326,7 @@ export default function CampaignDetailPage() {
                     ))}
                   </SelectContent>
                 </Select>
-                <Select value={sortBy} onValueChange={setSortBy}>
+                <Select value={sortBy} onValueChange={(val) => { setSortBy(val); setRecipientsPage(1); }}>
                   <SelectTrigger className="h-8 w-36"><SelectValue /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="name">Sort: Name</SelectItem>
@@ -245,6 +334,7 @@ export default function CampaignDetailPage() {
                     <SelectItem value="replies">Sort: Replies</SelectItem>
                   </SelectContent>
                 </Select>
+                <Button variant="outline" size="sm" className="h-8" onClick={fetchRecipients}>Search</Button>
               </div>
             </CardHeader>
             <CardContent className="p-0">
@@ -263,10 +353,10 @@ export default function CampaignDetailPage() {
                     </tr>
                   </thead>
                   <tbody>
-                    {recipients.length === 0 && (
+                    {realRecipients.length === 0 && (
                       <tr><td colSpan={8} className="px-4 py-10 text-center text-sm text-muted-foreground">No recipients match these filters.</td></tr>
                     )}
-                    {recipients.map((r) => (
+                    {realRecipients.map((r) => (
                       <tr key={r.id} className="border-b border-border/60 last:border-0 hover:bg-muted/20">
                         <td className="px-4 py-3">
                           <div className="font-medium">{r.name}</div>
@@ -274,7 +364,7 @@ export default function CampaignDetailPage() {
                         </td>
                         <td className="px-4 py-3"><Badge variant="outline">{r.channel}</Badge></td>
                         <td className="px-4 py-3 text-muted-foreground">{r.step}</td>
-                        <td className="px-4 py-3"><Badge className={recipientTone[r.status]}>{r.status}</Badge></td>
+                        <td className="px-4 py-3"><Badge className={recipientTone[r.status as RecipientStatus] || "bg-muted text-muted-foreground"}>{r.status}</Badge></td>
                         <td className="px-4 py-3 text-right">{r.opens}</td>
                         <td className="px-4 py-3 text-right">{r.clicks}</td>
                         <td className="px-4 py-3 text-right">{r.replies}</td>
@@ -282,13 +372,20 @@ export default function CampaignDetailPage() {
                           {r.bounce && <span className="text-destructive">Bounce ({r.bounce.type}) — {r.bounce.reason}</span>}
                           {r.unsubscribed && <span className="text-warning">Unsubscribed</span>}
                           {r.error && !r.bounce && <span className="text-destructive">{r.error}</span>}
-                          {r.scheduledAt && !r.bounce && !r.error && <span>Scheduled · {r.scheduledAt}</span>}
+                          {r.scheduledAt && !r.bounce && !r.error && <span>Scheduled · {new Date(r.scheduledAt).toLocaleString()}</span>}
                         </td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
               </div>
+              {recipientsTotal > recipientsLimit && (
+                <div className="flex items-center justify-between p-4 border-t border-border/60">
+                  <Button variant="outline" size="sm" onClick={() => setRecipientsPage(prev => Math.max(prev - 1, 1))} disabled={recipientsPage === 1}>Previous</Button>
+                  <span className="text-xs text-muted-foreground">Page {recipientsPage} of {Math.ceil(recipientsTotal / recipientsLimit)}</span>
+                  <Button variant="outline" size="sm" onClick={() => setRecipientsPage(prev => prev + 1)} disabled={recipientsPage * recipientsLimit >= recipientsTotal}>Next</Button>
+                </div>
+              )}
             </CardContent>
           </Card>
         </TabsContent>
@@ -298,22 +395,25 @@ export default function CampaignDetailPage() {
           <Card className="border-border/60">
             <CardHeader className="flex flex-col gap-3 space-y-0 sm:flex-row sm:items-center sm:justify-between">
               <CardTitle className="text-base">Activity timeline</CardTitle>
-              <Select value={activityFilter} onValueChange={setActivityFilter}>
-                <SelectTrigger className="h-8 w-40"><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">All events</SelectItem>
-                  <SelectItem value="success">Successful</SelectItem>
-                  <SelectItem value="pending">Pending</SelectItem>
-                  <SelectItem value="failed">Failed</SelectItem>
-                </SelectContent>
-              </Select>
+              <div className="flex items-center gap-2">
+                <Select value={activityFilter} onValueChange={(val) => { setActivityFilter(val); setActivityPage(1); }}>
+                  <SelectTrigger className="h-8 w-40"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">All events</SelectItem>
+                    <SelectItem value="success">Successful</SelectItem>
+                    <SelectItem value="pending">Pending</SelectItem>
+                    <SelectItem value="failed">Failed</SelectItem>
+                  </SelectContent>
+                </Select>
+                <Button variant="outline" size="sm" className="h-8" onClick={fetchActivity}>Filter</Button>
+              </div>
             </CardHeader>
             <CardContent>
-              {activities.length === 0 ? (
+              {realActivities.length === 0 ? (
                 <div className="py-10 text-center text-sm text-muted-foreground">No activity matches this filter.</div>
               ) : (
                 <ol className="relative space-y-4 border-l border-border/60 pl-6">
-                  {activities.map((a) => {
+                  {realActivities.map((a) => {
                     const Icon = a.status === "success" ? CheckCircle2 : a.status === "failed" ? XCircle : Clock;
                     const tone = a.status === "success" ? "text-success" : a.status === "failed" ? "text-destructive" : "text-warning";
                     return (
@@ -328,8 +428,8 @@ export default function CampaignDetailPage() {
                           <span className="text-muted-foreground">— {a.action}</span>
                         </div>
                         <div className="mt-0.5 text-xs text-muted-foreground">
-                          {a.timestamp}
-                          {a.scheduledAt && ` · scheduled for ${a.scheduledAt}`}
+                          {new Date(a.timestamp).toLocaleString()}
+                          {a.scheduledAt && ` · scheduled for ${new Date(a.scheduledAt).toLocaleString()}`}
                           {a.error && <span className="ml-1 text-destructive">· {a.error}</span>}
                         </div>
                       </li>
@@ -337,13 +437,20 @@ export default function CampaignDetailPage() {
                   })}
                 </ol>
               )}
+              {activityTotal > activityLimit && (
+                <div className="flex items-center justify-between mt-4">
+                  <Button variant="outline" size="sm" onClick={() => setActivityPage(prev => Math.max(prev - 1, 1))} disabled={activityPage === 1}>Previous</Button>
+                  <span className="text-xs text-muted-foreground">Page {activityPage} of {Math.ceil(activityTotal / activityLimit)}</span>
+                  <Button variant="outline" size="sm" onClick={() => setActivityPage(prev => prev + 1)} disabled={activityPage * activityLimit >= activityTotal}>Next</Button>
+                </div>
+              )}
             </CardContent>
           </Card>
         </TabsContent>
 
         {/* INSIGHTS */}
         <TabsContent value="insights" className="space-y-6">
-          <InsightsTab />
+          <InsightsTab campaignId={id} />
         </TabsContent>
       </Tabs>
     </div>
@@ -362,15 +469,45 @@ function Metric({ icon: Icon, label, value, sub }: { icon?: any; label: string; 
   );
 }
 
-function InsightsTab() {
-  const i = insightsBundle;
+function InsightsTab({ campaignId }: { campaignId: string }) {
   const [range, setRange] = useState<"7d" | "14d" | "30d">("14d");
+  const [insights, setInsights] = useState<any>(null);
+  const [loading, setLoading] = useState(true);
+
+  useState(() => {
+    async function loadInsights() {
+      try {
+        const res = await fetch(`/api/campaigns/${campaignId}/insights?range=${range}`);
+        if (res.ok) {
+          const json = await res.json();
+          if (json.success) {
+            setInsights(json.data);
+          }
+        }
+      } catch (err) {
+        console.error("Error loading insights", err);
+      } finally {
+        setLoading(false);
+      }
+    }
+    loadInsights();
+  });
+
+  if (loading || !insights) {
+    return (
+      <div className="flex h-40 items-center justify-center">
+        <Loader2 className="h-6 w-6 animate-spin text-primary" />
+      </div>
+    );
+  }
+
+  const i = insights;
   const trend = range === "7d" ? i.trend7 : range === "30d" ? i.trend30 : i.trend14;
-  const maxFunnel = Math.max(...i.funnel.map((f) => f.sent));
-  const maxHeat = Math.max(...i.heatmap.values.flat());
+  const maxFunnel = Math.max(...(i.funnel || []).map((f: any) => f.sent), 1);
+  const maxHeat = Math.max(...(i.heatmap?.values?.flat() || []), 1);
   const slots = ["Morning", "Midday", "Afternoon", "Evening"];
   const dayLabels = ["Mon","Tue","Wed","Thu","Fri","Sat","Sun"];
-  const sentTotal = i.sentiment.positive + i.sentiment.neutral + i.sentiment.negative;
+  const sentTotal = (i.sentiment?.positive || 0) + (i.sentiment?.neutral || 0) + (i.sentiment?.negative || 0);
   const pct = (n: number) => Math.round((n / (sentTotal || 1)) * 100);
 
   return (
@@ -379,11 +516,11 @@ function InsightsTab() {
       <Card className="border-border/60">
         <CardHeader className="flex flex-row items-center justify-between space-y-0">
           <CardTitle className="text-base">Step funnel</CardTitle>
-          <Badge className="bg-success/15 text-success"><Flame className="mr-1 h-3 w-3" />Best: {i.funnel.find((f) => f.best)?.step}</Badge>
+          <Badge className="bg-success/15 text-success"><Flame className="mr-1 h-3 w-3" />Best: {i.funnel?.find((f: any) => f.best)?.step || "None"}</Badge>
         </CardHeader>
         <CardContent>
           <div className="flex items-end gap-2 overflow-x-auto pb-2">
-            {i.funnel.map((f, idx) => {
+            {i.funnel?.map((f: any, idx: number) => {
               const w = `${20 + (f.sent / maxFunnel) * 80}%`;
               const bg = f.tone === "primary" ? "bg-gradient-primary" : f.tone === "danger" ? "bg-red-500/70" : "bg-muted-foreground/40";
               return (
@@ -423,7 +560,7 @@ function InsightsTab() {
                 </tr>
               </thead>
               <tbody>
-                {[...i.perStep].sort((a,b) => b.replyRate - a.replyRate).map((s, idx) => (
+                {i.perStep && [...i.perStep].sort((a: any, b: any) => b.replyRate - a.replyRate).map((s: any, idx: number) => (
                   <tr key={s.step} className={cn("border-b border-border/60 last:border-0", idx === 0 && "bg-primary/5")}>
                     <td className="px-4 py-2.5 font-medium">
                       {idx === 0 && <Badge className="mr-2 bg-success/15 text-success">🔥 Best</Badge>}
@@ -449,14 +586,16 @@ function InsightsTab() {
         <Card className="border-border/60">
           <CardHeader><CardTitle className="text-base">Channel breakdown</CardTitle></CardHeader>
           <CardContent>
-            <Donut data={[
-              { name: "LinkedIn", value: i.channels.linkedin.sent },
-              { name: "Email", value: i.channels.email.sent },
-            ]} colors={["#3b82f6", "#a855f7"]} />
+            {i.channels && (
+              <Donut data={[
+                { name: "LinkedIn", value: i.channels.linkedin?.sent || 0 },
+                { name: "Email", value: i.channels.email?.sent || 0 },
+              ]} colors={["#3b82f6", "#a855f7"]} />
+            )}
             <div className="mt-4 space-y-2">
               {[
-                { icon: Linkedin, label: "LinkedIn", color: "bg-blue-500/15 text-blue-600 dark:text-blue-400", data: i.channels.linkedin },
-                { icon: Mail, label: "Email", color: "bg-purple-500/15 text-purple-600 dark:text-purple-400", data: i.channels.email },
+                { icon: Linkedin, label: "LinkedIn", color: "bg-blue-500/15 text-blue-600 dark:text-blue-400", data: i.channels?.linkedin || { sent: 0, replyRate: 0, bounceRate: 0 } },
+                { icon: Mail, label: "Email", color: "bg-purple-500/15 text-purple-600 dark:text-purple-400", data: i.channels?.email || { sent: 0, replyRate: 0, bounceRate: 0 } },
               ].map((c) => (
                 <div key={c.label} className="flex items-center justify-between rounded-md border border-border/60 p-3">
                   <div className="flex items-center gap-2">
@@ -483,9 +622,9 @@ function InsightsTab() {
           <CardHeader><CardTitle className="text-base">Reply sentiment</CardTitle></CardHeader>
           <CardContent className="space-y-3">
             <div className="grid grid-cols-3 gap-3">
-              <SentimentTile icon={ThumbsUp} label="Positive" value={i.sentiment.positive} pct={pct(i.sentiment.positive)} className="bg-success/15 text-success" />
-              <SentimentTile icon={Meh} label="Neutral" value={i.sentiment.neutral} pct={pct(i.sentiment.neutral)} className="bg-muted text-muted-foreground" />
-              <SentimentTile icon={ThumbsDown} label="Negative" value={i.sentiment.negative} pct={pct(i.sentiment.negative)} className="bg-destructive/15 text-destructive" />
+              <SentimentTile icon={ThumbsUp} label="Positive" value={i.sentiment?.positive || 0} pct={pct(i.sentiment?.positive || 0)} className="bg-success/15 text-success" />
+              <SentimentTile icon={Meh} label="Neutral" value={i.sentiment?.neutral || 0} pct={pct(i.sentiment?.neutral || 0)} className="bg-muted text-muted-foreground" />
+              <SentimentTile icon={ThumbsDown} label="Negative" value={i.sentiment?.negative || 0} pct={pct(i.sentiment?.negative || 0)} className="bg-destructive/15 text-destructive" />
             </div>
             <p className="text-[11px] text-muted-foreground">Sentiment detected via AI reply analysis.</p>
           </CardContent>
@@ -501,9 +640,9 @@ function InsightsTab() {
                 <Fragment key={slot}>
                   <div className="flex items-center text-muted-foreground">{slot}</div>
                   {dayLabels.map((_, di) => {
-                    const v = i.heatmap.values[di][si];
+                    const v = i.heatmap?.values?.[di]?.[si] || 0;
                     const intensity = v / (maxHeat || 1);
-                    const isBest = di === i.heatmap.bestDay && si === i.heatmap.bestSlot;
+                    const isBest = di === i.heatmap?.bestDay && si === i.heatmap?.bestSlot;
                     return (
                       <div key={`${si}-${di}`}
                         className={cn("relative aspect-square rounded-sm transition-all duration-200", isBest && "ring-2 ring-primary")}
@@ -538,10 +677,12 @@ function InsightsTab() {
         </CardHeader>
         <CardContent>
           <div className="min-h-[220px]">
-            <BarSeries data={trend} keys={[
-              { key: "replies", color: "var(--primary)", label: "Replies" },
-              { key: "bounces", color: "var(--destructive)", label: "Bounces" },
-            ]} />
+            {trend && (
+              <BarSeries data={trend} keys={[
+                { key: "replies", color: "var(--primary)", label: "Replies" },
+                { key: "bounces", color: "var(--destructive)", label: "Bounces" },
+              ]} />
+            )}
           </div>
         </CardContent>
       </Card>
@@ -558,3 +699,4 @@ function SentimentTile({ icon: Icon, label, value, pct, className }: { icon: any
     </div>
   );
 }
+

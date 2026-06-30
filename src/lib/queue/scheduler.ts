@@ -69,4 +69,32 @@ export async function setupSchedules() {
     }
   );
   log.info(`Scheduled: 'dispatch-linkedin-health-sync' (Pattern: "${healthCronPattern}")`);
+
+  // ── Periodic: check campaign email replies & bounces (Default: every 10 minutes) ───
+  const emailHealthCronPattern = process.env.EMAIL_HEALTH_SYNC_CRON ?? '*/10 * * * *';
+  await cronDispatcherQueue.add(
+    'dispatch-email-health-sync',
+    {},
+    {
+      repeat: {
+        pattern: emailHealthCronPattern,
+      },
+      jobId: 'email-health-sync-dispatcher',
+    }
+  );
+  log.info(`Scheduled: 'dispatch-email-health-sync' (Pattern: "${emailHealthCronPattern}")`);
+
+  // ── Periodic: schedule hourly email warmup tasks (Default: every 1 hour) ───
+  const emailWarmupCronPattern = process.env.EMAIL_WARMUP_CRON ?? '0 * * * *';
+  await cronDispatcherQueue.add(
+    'dispatch-email-warmup',
+    {},
+    {
+      repeat: {
+        pattern: emailWarmupCronPattern,
+      },
+      jobId: 'email-warmup-dispatcher',
+    }
+  );
+  log.info(`Scheduled: 'dispatch-email-warmup' (Pattern: "${emailWarmupCronPattern}")`);
 }

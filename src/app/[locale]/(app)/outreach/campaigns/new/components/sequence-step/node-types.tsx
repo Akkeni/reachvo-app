@@ -1,5 +1,3 @@
-"use client";
-
 import {
   Eye,
   ThumbsUp,
@@ -21,6 +19,8 @@ import {
   UserMinus,
   Calendar,
   MailOpen,
+  AlertCircle,
+  CheckCircle2,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
@@ -74,6 +74,31 @@ export type SeqStep = {
   parent_step_id: string | null;
   config_data?: Record<string, any>;
 };
+
+// Helper to check configuration completeness
+export function isStepConfigComplete(step: SeqStep): boolean {
+  if (step.kind === "email") {
+    return !!step.config_data?.subject && !!step.config_data?.body;
+  }
+  if (step.kind === "linkedin_message") {
+    return !!step.config_data?.message;
+  }
+  if (step.kind === "linkedin_invitation") {
+    if (step.config_data?.include_note === false) return true;
+    return !!step.config_data?.message;
+  }
+  if (step.kind === "sms" || step.kind === "whatsapp") {
+    return !!step.config_data?.message;
+  }
+  if (step.kind === "condition" && step.conditionType === "custom_condition") {
+    const field = step.config_data?.field;
+    const operator = step.config_data?.operator;
+    if (!field || !operator) return false;
+    if (["empty", "not_empty"].includes(operator)) return true;
+    return !!step.config_data?.value;
+  }
+  return true;
+}
 
 // Static visual defaults for mapping types
 export const STEP_PALETTE: { kind: StepKind; label: string; icon: any; tone: string; color: string; bg: string }[] = [
@@ -137,6 +162,7 @@ export function SequenceNode({
   onCopy?: () => void;
 }) {
   const meta = getVisualDetails(step.kind);
+  const isComplete = isStepConfigComplete(step);
 
   return (
     <div
@@ -151,11 +177,20 @@ export function SequenceNode({
         <meta.icon className="h-4 w-4" />
       </span>
       <div className="min-w-0 flex-1">
-        <div className="truncate text-sm font-semibold">{step.label || meta.label}</div>
-        {step.note ? (
+        <div className="truncate text-sm font-semibold flex items-center gap-1.5">
+          {step.label || meta.label}
+          {isComplete ? (
+            <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500 shrink-0" />
+          ) : (
+            <AlertCircle className="h-3.5 w-3.5 text-amber-500 shrink-0 animate-pulse" />
+          )}
+        </div>
+        {!isComplete ? (
+          <div className="truncate text-xs text-amber-600 dark:text-amber-400 font-semibold">Needs configuration</div>
+        ) : step.note ? (
           <div className="truncate text-xs text-muted-foreground">{step.note}</div>
         ) : (
-          <div className="truncate text-xs text-muted-foreground">No additional configuration required for this step.</div>
+          <div className="truncate text-xs text-muted-foreground">Ready</div>
         )}
       </div>
       <div className="flex items-center gap-2 opacity-0 group-hover:opacity-100 transition-opacity ml-2">
@@ -192,13 +227,15 @@ export function ConditionNode({
   onSelect,
   onRemove,
 }: {
-  node: { id: string; kind: string; label: string; preview: string; conditionType?: string };
+  node: { id: string; kind: string; label: string; preview: string; conditionType?: string; config_data?: any };
   selected: boolean;
   onSelect: (id: string) => void;
   onRemove: () => void;
 }) {
   const meta = getVisualDetails((node.conditionType || node.kind) as StepKind);
   const Icon = meta.icon;
+  const isComplete = isStepConfigComplete({ ...node, branch: "main", parent_step_id: null } as any);
+
   return (
     <div
       className={cn(
@@ -212,8 +249,19 @@ export function ConditionNode({
         <Icon className="h-4 w-4" />
       </span>
       <div className="min-w-0 flex-1">
-        <div className="truncate text-sm font-semibold">{node.label}</div>
-        <div className="truncate text-xs text-muted-foreground">{node.preview}</div>
+        <div className="truncate text-sm font-semibold flex items-center gap-1.5">
+          {node.label}
+          {isComplete ? (
+            <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500 shrink-0" />
+          ) : (
+            <AlertCircle className="h-3.5 w-3.5 text-amber-500 shrink-0 animate-pulse" />
+          )}
+        </div>
+        {!isComplete ? (
+          <div className="truncate text-xs text-amber-600 dark:text-amber-400 font-semibold">Needs configuration</div>
+        ) : (
+          <div className="truncate text-xs text-muted-foreground">{node.preview}</div>
+        )}
       </div>
       <div className="flex items-center gap-2 opacity-0 group-hover:opacity-100 transition-opacity ml-2">
         <button

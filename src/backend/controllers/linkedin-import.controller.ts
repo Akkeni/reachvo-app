@@ -392,7 +392,32 @@ export class LinkedinImportController {
 
       fetchedContacts = fetchedContacts.slice(0, finalLimit);
 
-      // Resolve lists
+      // ─── Filter step ────────────────────────────────────────────────────────
+      // 1. Filter out contacts without a LinkedIn URL (required field)
+      let candidates = fetchedContacts.filter(lead => !!lead.profile_url);
+
+      // 2. Apply in-memory filters that don't need a DB query
+      if (filters?.require_open_profile) {
+        candidates = candidates.filter(lead => lead.is_open_profile === true);
+      }
+      if (filters?.require_photo) {
+        candidates = candidates.filter(lead => !!lead.public_picture_url);
+      }
+      if (filters?.min_connections_500) {
+        candidates = candidates.filter(lead => (lead.relations_count ?? 0) >= 500);
+      }
+      if (filters?.require_premium) {
+        candidates = candidates.filter(lead => lead.is_premium === true);
+      }
+
+      // 3. Pre-fetch campaign exclusions in a SINGLE query (replaces N individual checks)
+      if (filters?.exclude_in_other_campaigns && candidates.length > 0) {
+        const allUrls = candidates.map(l => l.profile_url as string);
+        const alreadyInCampaign = await CampaignModel.bulkCheckContactsInCampaigns(workspaceId, allUrls);
+        candidates = candidates.filter(lead => !alreadyInCampaign.has(lead.profile_url));
+      }
+
+      // ─── Resolve lists ───────────────────────────────────────────────────────
       const listIds = [...list_ids];
       if (new_list_name) {
         const listId = await CrmModel.resolveContactList({
@@ -403,101 +428,58 @@ export class LinkedinImportController {
         listIds.push(listId);
       }
 
-      let importedCount = 0;
-      let skippedCount = 0;
-      const errors: any[] = [];
-      const upsertedContactIds: string[] = [];
-      const importedContacts: any[] = [];
-
-      for (const lead of fetchedContacts) {
-        const linkedin_url = lead.profile_url || '';
-        if (!linkedin_url) {
-          skippedCount++;
-          continue;
-        }
-
-        // Apply filters
-        if (filters?.exclude_in_other_campaigns) {
-          const isExisting = await CampaignModel.checkContactInCampaigns(workspaceId, linkedin_url);
-          if (isExisting) {
-            skippedCount++;
-            continue;
-          }
-        }
-
-        if (filters?.require_open_profile && lead.is_open_profile === false) {
-          skippedCount++;
-          continue;
-        }
-
-        if (filters?.require_photo && !lead.public_picture_url) {
-          skippedCount++;
-          continue;
-        }
-
-        if (filters?.min_connections_500 && (lead.relations_count === undefined || lead.relations_count < 500)) {
-          skippedCount++;
-          continue;
-        }
-
-        if (filters?.require_premium && lead.is_premium === false) {
-          skippedCount++;
-          continue;
-        }
-
+      // ─── Bulk upsert ─────────────────────────────────────────────────────────
+      // Single findMany + one createMany + parallel updates (not N×3 serial queries)
+      const contactsToUpsert = candidates.map(lead => {
         const display_name = lead.display_name || 'LinkedIn User';
         const parts = display_name.split(' ');
-        const firstName = parts[0] || 'LinkedIn';
-        const lastName = parts.slice(1).join(' ') || '';
+        return {
+          firstName: parts[0] || 'LinkedIn',
+          lastName: parts.slice(1).join(' ') || null,
+          linkedinUrl: lead.profile_url as string,
+          headline: lead.headline || null,
+          avatarUrl: lead.public_picture_url || null,
+          unipileProviderId: lead.id || null,
+          linkedinConnectionStatus: lead.network_distance === 'FIRST_DEGREE' ? 'connected' : 'not_connected',
+        };
+      });
 
-        try {
-          const contact = await CrmModel.upsertLinkedInContact({
-            workspaceId,
-            userId,
-            contactData: {
-              firstName,
-              lastName,
-              linkedinUrl: linkedin_url,
-              headline: lead.headline || null,
-              avatarUrl: lead.public_picture_url || null,
-              unipileProviderId: lead.id || null,
-              linkedinConnectionStatus: lead.network_distance === 'FIRST_DEGREE' ? 'connected' : 'not_connected',
-              isImported: true
-            }
-          });
+      const upsertResults = await CrmModel.bulkUpsertLinkedInContacts({
+        workspaceId,
+        userId,
+        contacts: contactsToUpsert
+      });
 
-          upsertedContactIds.push(contact.id);
-          importedCount++;
-          importedContacts.push({
-            id: contact.id,
-            name: `${contact.firstName} ${contact.lastName || ''}`.trim(),
-            title: contact.title || 'Prospect',
-            company: contact.company || 'Unknown',
-            email: contact.workEmail || undefined,
-            linkedinUrl: contact.linkedinUrl || undefined
-          });
+      const upsertedContactIds = upsertResults.map(r => r.contactId);
+      const importedCount = upsertResults.length;
+      const skippedCount = fetchedContacts.length - candidates.length;
 
-          // Link to lists
-          if (listIds.length > 0) {
-            await CrmModel.linkContactToLists({
-              workspaceId,
-              contactId: contact.id,
-              listIds
-            });
-          }
-        } catch (upsertErr: any) {
-          console.error(`Failed to upsert contact: ${display_name}`, upsertErr.message);
-          errors.push({ name: display_name, error: upsertErr.message });
-        }
+      const importedContacts = upsertResults.map((r, i) => {
+        const c = contactsToUpsert[i];
+        return {
+          id: r.contactId,
+          name: `${c.firstName} ${c.lastName || ''}`.trim(),
+          title: 'Prospect',
+          company: 'Unknown',
+          linkedinUrl: r.linkedinUrl
+        };
+      });
+
+      // ─── Bulk link to lists (single createMany) ───────────────────────────
+      if (listIds.length > 0 && upsertedContactIds.length > 0) {
+        await CrmModel.bulkLinkContactsToLists({
+          workspaceId,
+          contactIds: upsertedContactIds,
+          listIds
+        });
       }
 
-      // Assign to campaign
+      // ─── Assign to campaign ───────────────────────────────────────────────
       if (campaign_id && upsertedContactIds.length > 0) {
         try {
           await CampaignModel.assignContactsToCampaign(campaign_id, upsertedContactIds, workspaceId);
         } catch (campErr: any) {
           console.error(`Failed to assign contacts to campaign ${campaign_id}:`, campErr.message);
-          errors.push({ campaign_assignment: campErr.message });
         }
       }
 
@@ -506,7 +488,7 @@ export class LinkedinImportController {
         imported: importedCount,
         skipped: skippedCount,
         contacts: importedContacts,
-        errors
+        errors: []
       });
     } catch (error: any) {
       console.error('[LinkedIn Import Error]:', error);

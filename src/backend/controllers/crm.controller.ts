@@ -36,4 +36,24 @@ export class CrmController {
       return NextResponse.json({ success: false, error: "Failed to create contact list" }, { status: 500 });
     }
   }
+
+  static async getContactLists(workspaceId: string, userId: string) {
+    try {
+      const lists = await CrmModel.getContactLists(workspaceId, userId);
+      return NextResponse.json({ success: true, data: lists });
+    } catch (error: any) {
+      console.error("Error fetching contact lists:", error);
+      return NextResponse.json({ success: false, error: "Failed to fetch contact lists" }, { status: 500 });
+    }
+  }
+
+  static async getContactListContacts(workspaceId: string, listId: string) {
+    try {
+      const contacts = await CrmModel.getContactListContacts(workspaceId, listId);
+      return NextResponse.json({ success: true, data: contacts });
+    } catch (error: any) {
+      console.error("Error fetching list contacts:", error);
+      return NextResponse.json({ success: false, error: "Failed to fetch list contacts" }, { status: 500 });
+    }
+  }
 }

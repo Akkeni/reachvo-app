@@ -34,29 +34,65 @@ export const GET = withAuth<{ path?: string[] }>(async (request, context) => {
     return CampaignController.getSchedules(workspaceId, userId);
   }
 
+  // 5.1 GET /api/campaigns/stats/:channel
+  if (path[0] === 'stats' && path.length === 2) {
+    const url = new URL(request.url);
+    const range = url.searchParams.get('range') || '7d';
+    return CampaignController.getCampaignStatsAggregated(workspaceId, userId, { channel: path[1], range });
+  }
+
   // 6. GET /api/campaigns/:id/steps
   if (path.length === 2 && path[1] === 'steps') {
     return CampaignController.getCampaignStepsForBuilder(workspaceId, path[0]);
   }
 
-  // 7. GET /api/campaigns/:id/stats
+  // 7. GET /api/campaigns/:id/stats (kept for backwards compatibility if needed, otherwise maps to detail/stats depending on usage)
   if (path.length === 2 && path[1] === 'stats') {
     return CampaignController.getCampaignStats(workspaceId, path[0]);
   }
 
+  // 7.1 GET /api/campaigns/:id/live
+  if (path.length === 2 && path[1] === 'live') {
+    return CampaignController.handleCampaignLiveStats(workspaceId, path[0], request) as any;
+  }
+
   // 8. GET /api/campaigns/:id/timeline
   if (path.length === 2 && path[1] === 'timeline') {
-    return CampaignController.getCampaignTimeline(workspaceId, path[0]);
+    const url = new URL(request.url);
+    const page = parseInt(url.searchParams.get('page') || '1', 10);
+    const limit = parseInt(url.searchParams.get('limit') || '50', 10);
+    const filter = url.searchParams.get('filter') || 'all';
+    return CampaignController.getCampaignActivity(workspaceId, path[0], { page, limit, filter });
   }
 
   // 9. GET /api/campaigns/:id/recipients
   if (path.length === 2 && path[1] === 'recipients') {
     const url = new URL(request.url);
+    const page = parseInt(url.searchParams.get('page') || '1', 10);
+    const limit = parseInt(url.searchParams.get('limit') || '50', 10);
     const search = url.searchParams.get('search') || '';
-    return CampaignController.getCampaignRecipients(workspaceId, path[0], search);
+    const status = url.searchParams.get('status') || undefined;
+    const sort = url.searchParams.get('sort') || undefined;
+    return CampaignController.getCampaignRecipients(workspaceId, path[0], { page, limit, search, status, sort });
   }
 
-  // 10. GET /api/campaigns/
+  // 9.1 GET /api/campaigns/:id/insights
+  if (path.length === 2 && path[1] === 'insights') {
+    const url = new URL(request.url);
+    const range = url.searchParams.get('range') || '14d';
+    return CampaignController.getCampaignInsights(workspaceId, path[0], { range });
+  }
+
+  // 10. GET /api/campaigns/:id
+  if (path.length === 1) {
+    const url = new URL(request.url);
+    const recipientsPage = parseInt(url.searchParams.get('recipientsPage') || '1', 10);
+    const recipientsLimit = parseInt(url.searchParams.get('recipientsLimit') || '50', 10);
+    const timelineLimit = parseInt(url.searchParams.get('timelineLimit') || '50', 10);
+    return CampaignController.getCampaignDetail(workspaceId, path[0], { recipientsPage, recipientsLimit, timelineLimit });
+  }
+
+  // 11. GET /api/campaigns/
   if (path.length === 0) {
     return CampaignController.getCampaigns(workspaceId, userId);
   }

@@ -64,8 +64,7 @@ const groups = [
   {
     label: "Outreach",
     items: [
-      { href: "/outreach/linkedin", label: "LinkedIn Campaigns", icon: Send },
-      { href: "/outreach/email", label: "Email Campaigns", icon: Mail },
+      { href: "/outreach", label: "Campaigns", icon: Send },
       { href: "/warmup", label: "Email Warmup", icon: ShieldCheck },
     ],
   },

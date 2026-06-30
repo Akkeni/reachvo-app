@@ -16,3 +16,8 @@ export const POST = withAuth(async (request, context) => {
 
   return CrmController.createContactList(workspaceId, userId, body);
 });
+
+export const GET = withAuth(async (request, context) => {
+  const { workspaceId, userId } = context;
+  return CrmController.getContactLists(workspaceId, userId);
+});

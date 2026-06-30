@@ -28,6 +28,7 @@ interface UnipilePost {
 
 export const processIngestionJob = async (job: Job<IngestionJobData>) => {
   const { workspaceId, creatorId } = job.data;
+  const maxRetries = 3;
 
   try {
     // 1. Cross-tenant guard
@@ -46,8 +47,8 @@ export const processIngestionJob = async (job: Job<IngestionJobData>) => {
       headers['x-unipile-account-id'] = seederAcc.unipileAccountId;
     }
 
-    // 2. Call FastAPI for ingestion
-    const result = await callFastAPI<{
+    // 2. Call FastAPI for ingestion with retry logic
+    let result: {
       posts: UnipilePost[];
       avgEngagementRate?: number;
       bio?: string;
@@ -58,13 +59,44 @@ export const processIngestionJob = async (job: Job<IngestionJobData>) => {
       followersCount?: number;
       linkedinId?: string;
       status?: string;
-    }>('/internal/ingest/creator-posts', {
-      workspace_id: workspaceId,
-      creator_id: creatorId,
-      linkedin_url: creator.linkedinUrl,
-      since_date: creator.lastFetchedAt?.toISOString(),
-      limit: 20,
-    }, headers);
+    } | null = null;
+
+    for (let attempt = 0; attempt < maxRetries; attempt++) {
+      try {
+        result = await callFastAPI<{
+          posts: UnipilePost[];
+          avgEngagementRate?: number;
+          bio?: string;
+          location?: string;
+          rawMetadata?: unknown;
+          headline?: string;
+          avatarUrl?: string;
+          followersCount?: number;
+          linkedinId?: string;
+          status?: string;
+        }>('/internal/ingest/creator-posts', {
+          workspace_id: workspaceId,
+          creator_id: creatorId,
+          linkedin_url: creator.linkedinUrl,
+          since_date: creator.lastFetchedAt?.toISOString(),
+          limit: 20,
+        }, headers);
+        break; // Success, exit retry loop
+      } catch (error) {
+        const lastError = error instanceof Error ? error : new Error(String(error));
+        if (attempt < maxRetries - 1) {
+          const delay = Math.pow(2, attempt) * 1000; // Exponential backoff: 1s, 2s, 4s
+          console.warn(`Ingestion attempt ${attempt + 1} failed, retrying in ${delay}ms:`, lastError.message);
+          await new Promise(resolve => setTimeout(resolve, delay));
+        } else {
+          throw lastError;
+        }
+      }
+    }
+
+    if (!result) {
+      throw new Error('Failed to get ingestion result after all retries');
+    }
 
     const isRestricted = result.status === 'restricted';
 

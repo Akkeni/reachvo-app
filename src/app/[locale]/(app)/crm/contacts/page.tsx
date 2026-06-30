@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { PageHeader } from "@/components/app/page-header";
 import { StatCard } from "@/components/app/stat-card";
 import { Card, CardContent } from "@/components/ui/card";
@@ -25,7 +25,58 @@ const statusMap = {
 export default function ContactsPage() {
   const [tab, setTab] = useState<"all" | "hot">("all");
   const [segOpen, setSegOpen] = useState(false);
-  const list = tab === "hot" ? contacts.filter((c) => c.hot) : contacts;
+  const [dbContacts, setDbContacts] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [search, setSearch] = useState("");
+  const [status, setStatus] = useState("all");
+
+  useEffect(() => {
+    async function loadContacts() {
+      try {
+        const res = await fetch("/api/crm/contacts");
+        if (res.ok) {
+          const json = await res.json();
+          if (json.success && Array.isArray(json.data)) {
+            setDbContacts(json.data);
+          }
+        }
+      } catch (err) {
+        console.error("Error loading contacts:", err);
+      } finally {
+        setLoading(false);
+      }
+    }
+    loadContacts();
+  }, []);
+
+  const combinedContacts = [...dbContacts, ...contacts];
+
+  // Dynamically compute stats from combined contact list
+  const totalCount = combinedContacts.length;
+  const connectedCount = combinedContacts.filter((c) => c.linkedinStatus === "connected").length;
+  const hotCount = combinedContacts.filter((c) => c.hot).length;
+  const inCampaignCount = combinedContacts.filter((c) => {
+    const campaignsCount = parseInt(c.campaigns);
+    return isNaN(campaignsCount) ? c.campaigns !== "0 active" : campaignsCount > 0;
+  }).length;
+  const connectedPct = totalCount > 0 ? Math.round((connectedCount / totalCount) * 100) : 0;
+
+  // Filter list in real-time
+  const filtered = combinedContacts.filter((c) => {
+    if (tab === "hot" && !c.hot) return false;
+    if (status !== "all" && c.linkedinStatus !== status) return false;
+    if (search.trim()) {
+      const q = search.toLowerCase();
+      const matchName = c.name?.toLowerCase().includes(q);
+      const matchCompany = c.company?.toLowerCase().includes(q);
+      const matchEmail = c.email?.toLowerCase().includes(q);
+      const matchTitle = c.title?.toLowerCase().includes(q);
+      if (!matchName && !matchCompany && !matchEmail && !matchTitle) return false;
+    }
+    return true;
+  });
+
+  const list = filtered;
 
   return (
     <div className="space-y-6">
@@ -35,7 +86,11 @@ export default function ContactsPage() {
         actions={
           <>
             <Button variant="outline"><Upload className="mr-1 h-4 w-4" /> Import CSV</Button>
-            <Button className="bg-gradient-primary text-primary-foreground"><Plus className="mr-1 h-4 w-4" /> Add Contact</Button>
+            <Button className="bg-gradient-primary text-primary-foreground" asChild>
+              <Link href="/crm/contacts/new">
+                <Plus className="mr-1 h-4 w-4" /> Add Contact
+              </Link>
+            </Button>
           </>
         }
       />
@@ -44,9 +99,9 @@ export default function ContactsPage() {
         <CardContent className="flex flex-wrap items-center gap-3 p-4">
           <div className="relative flex-1 min-w-[240px]">
             <Search className="absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-            <Input className="pl-8" placeholder="Search by name, company, email..." />
+            <Input className="pl-8" placeholder="Search by name, company, email..." value={search} onChange={(e) => setSearch(e.target.value)} />
           </div>
-          <Select defaultValue="all">
+          <Select value={status} onValueChange={setStatus}>
             <SelectTrigger className="w-[180px]"><SelectValue /></SelectTrigger>
             <SelectContent>
               <SelectItem value="all">All statuses</SelectItem>
@@ -60,10 +115,10 @@ export default function ContactsPage() {
       </Card>
 
       <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
-        <StatCard label="Total Contacts" value="2,847" icon={Users} />
-        <StatCard label="Connected" value="1,203" hint="42% of total" icon={UserCheck} delta={3.2} />
-        <StatCard label="Hot Leads" value="🔥 89" icon={Flame} delta={12} />
-        <StatCard label="In Campaign" value="634" icon={Send} />
+        <StatCard label="Total Contacts" value={totalCount.toLocaleString()} icon={Users} />
+        <StatCard label="Connected" value={connectedCount.toLocaleString()} hint={`${connectedPct}% of total`} icon={UserCheck} />
+        <StatCard label="Hot Leads" value={`🔥 ${hotCount}`} icon={Flame} />
+        <StatCard label="In Campaign" value={inCampaignCount.toLocaleString()} icon={Send} />
       </div>
 
       <div className="flex items-center gap-1 border-b border-border/60">
@@ -103,7 +158,7 @@ export default function ContactsPage() {
                     </Link>
                   </td>
                   <td className="px-4 py-3 text-muted-foreground">{c.company}</td>
-                  <td className="px-4 py-3"><Badge className={statusMap[c.linkedinStatus].class}>{statusMap[c.linkedinStatus].label}</Badge></td>
+                  <td className="px-4 py-3"><Badge className={(statusMap[c.linkedinStatus as keyof typeof statusMap] || statusMap.not_connected).class}>{(statusMap[c.linkedinStatus as keyof typeof statusMap] || statusMap.not_connected).label}</Badge></td>
                   <td className="px-4 py-3">
                     <Badge variant="outline" className={cn("gap-1", c.hot && "border-amber-500/40 text-amber-600 dark:text-amber-400")}>
                       {c.hot && <Flame className="h-3 w-3" />}
@@ -119,7 +174,7 @@ export default function ContactsPage() {
           </table>
         </div>
         <div className="flex items-center justify-between border-t border-border/60 p-3 text-sm text-muted-foreground">
-          <div>Showing 1–{list.length} of 2,847</div>
+          <div>Showing 1–{list.length} of {totalCount.toLocaleString()}</div>
           <div className="flex items-center gap-1">
             <Button variant="outline" size="sm"><ChevronLeft className="h-4 w-4" /></Button>
             <Button variant="outline" size="sm">1</Button>

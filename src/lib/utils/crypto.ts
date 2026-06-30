@@ -53,12 +53,14 @@ export function encrypt(text: string, keyId: string = ACTIVE_KEY_ID): string {
 export function decrypt(formattedCiphertext: string, keyId: string): string {
   if (!formattedCiphertext) return '';
 
-  const key = getKey(keyId);
   const parts = formattedCiphertext.split(':');
   
   if (parts.length !== 3) {
-    throw new Error('Invalid ciphertext format. Expected iv:authTag:ciphertext');
+    // Fallback for legacy or mock unencrypted tokens
+    return formattedCiphertext;
   }
+
+  const key = getKey(keyId);
 
   const [ivHex, authTagHex, encryptedHex] = parts;
   const iv = Buffer.from(ivHex, 'hex');

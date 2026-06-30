@@ -77,6 +77,8 @@ const SAMPLE_LEADS: Lead[] = [
 const SUPPRESSION_LIST = ["daniel@atlas.com", "tom@norther.io", "spam-domain.com"];
 
 const LEAD_SOURCES = [
+  { id: "crm_list", label: "Existing CRM Lists", desc: "Select and import from your CRM lists", icon: Users, badge: null },
+  { id: "search_individuals", label: "Search individuals", desc: "Search and select from database contacts", icon: Search, badge: null },
   { id: "search", label: "Basic LinkedIn Search", desc: "Add profiles from a LinkedIn URL", icon: Linkedin, badge: null },
   { id: "sales_nav", label: "Sales Navigator Search", desc: "Transfer profiles from Sales Navigator", icon: Search, badge: null },
   { id: "recruiter", label: "LinkedIn Recruiter", desc: "Add from LinkedIn Recruiter searches", icon: Contact, badge: null },
@@ -193,6 +195,86 @@ export function LeadSourceDialog(props: {
   // Mapped/Imported contacts from CSV
   const [importedLeads, setImportedLeads] = useState<Lead[]>([]);
 
+  // CRM Lists State
+  const [crmLists, setCrmLists] = useState<{ id: string; name: string; _count: { contacts: number } }[]>([]);
+  const [selectedCrmListId, setSelectedCrmListId] = useState<string>("");
+  const [loadingCrmLists, setLoadingCrmLists] = useState(false);
+
+  // Search Individuals State
+  const [dbContacts, setDbContacts] = useState<Lead[]>([]);
+  const [loadingContacts, setLoadingContacts] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [selectedContactIds, setSelectedContactIds] = useState<string[]>([]);
+
+  // load lists when pickedSource === "crm_list" and step === 2
+  useEffect(() => {
+    if (props.open && props.step === 2 && props.pickedSource === "crm_list") {
+      setLoadingCrmLists(true);
+      fetch("/api/crm/lists")
+        .then(res => res.json())
+        .then(data => {
+          if (data.success) {
+            setCrmLists(data.data || []);
+            if (data.data && data.data.length > 0) {
+              setSelectedCrmListId(data.data[0].id);
+            }
+          }
+        })
+        .catch(err => console.error("Error loading CRM lists:", err))
+        .finally(() => setLoadingCrmLists(false));
+    }
+  }, [props.open, props.step, props.pickedSource]);
+
+  // load contacts when pickedSource === "search_individuals" and step === 2
+  useEffect(() => {
+    if (props.open && props.step === 2 && props.pickedSource === "search_individuals") {
+      const query = searchQuery.trim();
+      if (!query) {
+        setDbContacts([]);
+        return;
+      }
+      setLoadingContacts(true);
+      const timer = setTimeout(() => {
+        fetch(`/api/crm/contacts?search=${encodeURIComponent(query)}`)
+          .then(res => res.json())
+          .then(data => {
+            if (data.success) {
+              const mapped = (data.data || []).map((c: any) => ({
+                id: c.id,
+                name: c.name,
+                title: c.title,
+                company: c.company,
+                email: c.email,
+                linkedinUrl: c.linkedinUrl
+              }));
+              setDbContacts(mapped);
+            }
+          })
+          .catch(err => console.error("Error loading contacts:", err))
+          .finally(() => setLoadingContacts(false));
+      }, 300);
+      return () => clearTimeout(timer);
+    }
+  }, [props.open, props.step, props.pickedSource, searchQuery]);
+
+  // When selectedCrmListId changes, fetch the contact count and resolve resultsFetched
+  useEffect(() => {
+    if (props.pickedSource === "crm_list" && selectedCrmListId) {
+      const selected = crmLists.find(l => l.id === selectedCrmListId);
+      if (selected) {
+        setTotalCount(selected._count.contacts);
+        setResultsFetched(true);
+      }
+    }
+  }, [selectedCrmListId, crmLists, props.pickedSource]);
+
+  useEffect(() => {
+    if (props.pickedSource === "search_individuals") {
+      setTotalCount(selectedContactIds.length);
+      setResultsFetched(selectedContactIds.length > 0);
+    }
+  }, [selectedContactIds, props.pickedSource]);
+
   useEffect(() => {
     if (!props.open) {
       const timer = setTimeout(() => {
@@ -208,6 +290,12 @@ export function LeadSourceDialog(props: {
         setResultsFetched(false);
         setListName("");
         setImportedLeads([]);
+        setCrmLists([]);
+        setSelectedCrmListId("");
+        setLoadingCrmLists(false);
+        setSelectedContactIds([]);
+        setSearchQuery("");
+        setDbContacts([]);
         setFilters({
           sameLeads: true,
           openProfile: false,
@@ -434,7 +522,64 @@ export function LeadSourceDialog(props: {
 
     setIsSubmitting(true);
     try {
-      if (props.pickedSource === "csv") {
+      if (props.pickedSource === "crm_list") {
+        const cRes = await fetch(`/api/crm/lists/${selectedCrmListId}/contacts`);
+        const cData = await cRes.json();
+        if (!cRes.ok || !cData.success) {
+          throw new Error(cData.error || "Failed to load CRM contacts");
+        }
+
+        const res = await fetch("/api/crm/lists", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            name: listName,
+            source: "CRM List",
+            sourceUrl: null,
+            contacts: cData.data.map((c: any) => ({
+              name: `${c.firstName} ${c.lastName || ''}`.trim(),
+              email: c.workEmail || null,
+              company: c.company || null,
+              title: c.title || null,
+              linkedinUrl: c.linkedinUrl || null
+            }))
+          })
+        });
+
+        const json = await res.json();
+        if (!res.ok || !json.success) {
+          throw new Error(extractErrorMessage(json.error || json));
+        }
+
+        toast.success(`Successfully imported ${json.data.contacts.length} prospects from CRM List.`);
+        props.onCSVImport(json.data.contacts);
+      } else if (props.pickedSource === "search_individuals") {
+        const selectedLeads = dbContacts.filter((c) => selectedContactIds.includes(c.id));
+        const res = await fetch("/api/crm/lists", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            name: listName,
+            source: "Search Individuals",
+            sourceUrl: null,
+            contacts: selectedLeads.map(c => ({
+              name: c.name,
+              email: c.email || null,
+              company: c.company || null,
+              title: c.title || null,
+              linkedinUrl: c.linkedinUrl || null
+            }))
+          })
+        });
+
+        const json = await res.json();
+        if (!res.ok || !json.success) {
+          throw new Error(extractErrorMessage(json.error || json));
+        }
+
+        toast.success(`Successfully imported ${json.data.contacts.length} prospects from Search Individuals.`);
+        props.onCSVImport(json.data.contacts);
+      } else if (props.pickedSource === "csv") {
         // Call API to save CSV mapped contacts in DB
         const res = await fetch("/api/crm/lists", {
           method: "POST",
@@ -498,7 +643,7 @@ export function LeadSourceDialog(props: {
 
   return (
     <Dialog open={props.open} onOpenChange={props.onOpenChange}>
-      <DialogContent className="max-w-3xl">
+      <DialogContent className="max-w-5xl">
         <DialogHeader>
           <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-widest text-muted-foreground">
             <span>Create a list of leads below</span>
@@ -565,7 +710,103 @@ export function LeadSourceDialog(props: {
         {/* Step 2: URL Input / CSV Mapping */}
         {stepNum === 2 && (
           <div className="space-y-5 my-4">
-            {props.pickedSource === "csv" ? (
+            {props.pickedSource === "search_individuals" ? (
+              <div className="space-y-4">
+                <div className="space-y-1.5">
+                  <Label className="text-xs">Search and Select CRM Contacts</Label>
+                  <div className="relative">
+                    <Search className="absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                    <Input
+                      className="pl-8 text-xs"
+                      placeholder="Search by name, company, email..."
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                    />
+                  </div>
+                </div>
+
+                <div className="border border-border/60 rounded-lg max-h-60 overflow-y-auto divide-y divide-border/60 bg-muted/10">
+                  {loadingContacts ? (
+                    <div className="p-4 text-center text-xs text-muted-foreground flex items-center justify-center gap-2">
+                      <Loader2 className="h-3.5 w-3.5 animate-spin text-primary" /> Loading contacts...
+                    </div>
+                  ) : !searchQuery.trim() ? (
+                    <div className="p-4 text-center text-xs text-muted-foreground">
+                      Type a name, email, or company to search...
+                    </div>
+                  ) : dbContacts.length === 0 ? (
+                    <div className="p-4 text-center text-xs text-muted-foreground">
+                      No matches found for &quot;{searchQuery}&quot;.
+                    </div>
+                  ) : (
+                    dbContacts.map(c => {
+                      const checked = selectedContactIds.includes(c.id);
+                      return (
+                        <label key={c.id} className="flex items-center justify-between p-3 hover:bg-muted/30 cursor-pointer text-xs">
+                          <div className="flex items-center gap-3">
+                            <Checkbox
+                              checked={checked}
+                              onCheckedChange={(val) => {
+                                  if (val) {
+                                    setSelectedContactIds(prev => [...prev, c.id]);
+                                  } else {
+                                    setSelectedContactIds(prev => prev.filter(id => id !== c.id));
+                                  }
+                              }}
+                            />
+                            <div>
+                              <div className="font-semibold text-foreground">{c.name}</div>
+                              <div className="text-muted-foreground">{c.title} at {c.company}</div>
+                            </div>
+                          </div>
+                          <div className="text-muted-foreground">{c.email}</div>
+                        </label>
+                      );
+                    })
+                  )}
+                </div>
+
+                <div className="rounded-lg border border-border/60 bg-muted/30 px-4 py-3 flex items-center justify-between mt-2 text-xs">
+                  <span className="text-muted-foreground">Selected prospects to import</span>
+                  <span className="text-sm font-semibold text-primary">{selectedContactIds.length}</span>
+                </div>
+              </div>
+            ) : props.pickedSource === "crm_list" ? (
+              <div className="space-y-4">
+                <div className="space-y-1.5">
+                  <Label className="text-xs">Select CRM Contact List</Label>
+                  {loadingCrmLists ? (
+                    <div className="flex items-center gap-2 text-sm text-muted-foreground py-2">
+                      <Loader2 className="h-4 w-4 animate-spin text-primary" /> Loading lists...
+                    </div>
+                  ) : crmLists.length === 0 ? (
+                    <div className="text-sm text-amber-600 dark:text-amber-400 py-2">
+                      No contact lists found in your CRM. Import some via CSV or LinkedIn first.
+                    </div>
+                  ) : (
+                    <Select value={selectedCrmListId} onValueChange={setSelectedCrmListId}>
+                      <SelectTrigger className="w-full">
+                        <SelectValue placeholder="Select contact list..." />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {crmLists.map((l) => (
+                          <SelectItem key={l.id} value={l.id}>
+                            {l.name} ({l._count.contacts} prospects)
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  )}
+                </div>
+                
+                {resultsFetched && (
+                  <div className="rounded-lg border border-border/60 bg-muted/30 px-4 py-3 flex items-center justify-between animate-fade-in mt-2">
+                    <span className="text-sm text-muted-foreground">Prospects to import</span>
+                    <span className="text-base font-semibold">{totalCount}</span>
+                  </div>
+                )}
+              </div>
+            ) : props.pickedSource === "csv" ? (
               csvHeaders.length > 0 ? (
                 /* CSV Mapping View */
                 <div className="space-y-4">

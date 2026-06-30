@@ -21,6 +21,20 @@ export class CampaignModel {
     });
   }
 
+  static async resolveStepTypeId(stepTypeIdentifier: string) {
+    const stepTypes = await this.getCampaignStepTypes();
+    
+    const stepType = stepTypes.find(
+      t => t.id === stepTypeIdentifier || t.typeName === stepTypeIdentifier
+    );
+    
+    if (!stepType) {
+      throw new Error(`Step type not found: ${stepTypeIdentifier}`);
+    }
+    
+    return stepType.id;
+  }
+
   static async getCampaignSteps(campaignId: string, workspaceId: string) {
     return prisma.campaignStep.findMany({
       where: {
@@ -108,6 +122,15 @@ export class CampaignModel {
     });
   }
 
+  static async softDeleteCampaign(id: string, workspaceId: string) {
+    return prisma.campaign.updateMany({
+      where: { id, workspaceId },
+      data: {
+        deletedAt: new Date()
+      }
+    });
+  }
+
   static async mapTagToCampaign(campaignId: string, tagId: string, workspaceId: string) {
     return prisma.campaignTagMapping.create({
       data: {
@@ -186,43 +209,6 @@ export class CampaignModel {
         recipients_completed: recipientsCompleted,
         sender
       };
-    }));
-  }
-
-  static async getCampaignRecipients(campaignId: string, workspaceId: string, search: string = '') {
-    const whereClause: any = {
-      campaignContacts: {
-        some: {
-          campaignId
-        }
-      },
-      workspaceId,
-      deletedAt: null
-    };
-
-    if (search) {
-      whereClause.OR = [
-        { firstName: { contains: search, mode: 'insensitive' } },
-        { lastName: { contains: search, mode: 'insensitive' } },
-        { workEmail: { contains: search, mode: 'insensitive' } },
-        { company: { contains: search, mode: 'insensitive' } },
-        { linkedinUrl: { contains: search, mode: 'insensitive' } }
-      ];
-    }
-
-    const contacts = await prisma.contact.findMany({
-      where: whereClause,
-      include: {
-        campaignContacts: {
-          where: { campaignId }
-        }
-      }
-    });
-
-    return contacts.map(c => ({
-      ...c,
-      full_name: `${c.firstName} ${c.lastName || ''}`.trim(),
-      assignment_status: c.campaignContacts[0]?.status || 'active'
     }));
   }
 
@@ -341,18 +327,40 @@ export class CampaignModel {
   }
 
   static async assignContactsToCampaign(campaignId: string, contactIds: string[], workspaceId: string) {
-    if (!contactIds.length) return;
-    const values = contactIds.map(contactId => ({
-      workspaceId,
-      campaignId,
-      contactId,
-      status: 'active'
-    }));
+    return prisma.$transaction(async (tx) => {
+      // 1. Get currently assigned contact IDs
+      const current = await tx.campaignContact.findMany({
+        where: { campaignId, workspaceId },
+        select: { contactId: true }
+      });
+      const currentIds = current.map(c => c.contactId);
 
-    // Perform bulk creates skipping duplicates
-    return prisma.campaignContact.createMany({
-      data: values,
-      skipDuplicates: true
+      // 2. Identify contacts to remove (in db but not in contactIds)
+      const toRemove = currentIds.filter(id => !contactIds.includes(id));
+      if (toRemove.length > 0) {
+        await tx.campaignContact.deleteMany({
+          where: {
+            campaignId,
+            workspaceId,
+            contactId: { in: toRemove }
+          }
+        });
+      }
+
+      // 3. Identify contacts to add (in contactIds but not in db)
+      const toAdd = contactIds.filter(id => !currentIds.includes(id));
+      if (toAdd.length > 0) {
+        const values = toAdd.map(contactId => ({
+          workspaceId,
+          campaignId,
+          contactId,
+          status: 'active'
+        }));
+        await tx.campaignContact.createMany({
+          data: values,
+          skipDuplicates: true
+        });
+      }
     });
   }
 
@@ -461,12 +469,22 @@ export class CampaignModel {
     const start = parseTime(startHour);
     const end = parseTime(endHour);
 
-    const current = new Date(startTime);
+    // Calculate timezone difference offset to run logic locally in target timezone
+    let offset = 0;
+    try {
+      const utcDate = new Date(startTime.toLocaleString('en-US', { timeZone: 'UTC' }));
+      const tzDate = new Date(startTime.toLocaleString('en-US', { timeZone: tz }));
+      offset = tzDate.getTime() - utcDate.getTime();
+    } catch (e) {
+      console.warn(`[Campaign scheduling] Failed to calculate offset for timezone: ${tz}, falling back to UTC`, e);
+    }
+
+    const current = new Date(startTime.getTime() + offset);
     let attempts = 0;
 
     while (attempts < 5000) {
       attempts++;
-      const currentDay = current.getUTCDay(); // Align to timezone or UTC
+      const currentDay = current.getUTCDay();
 
       // Format current day checks
       if (!workingDays.includes(currentDay)) {
@@ -492,7 +510,8 @@ export class CampaignModel {
         continue;
       }
 
-      return current;
+      // Convert back to real UTC time
+      return new Date(current.getTime() - offset);
     }
 
     return startTime;
@@ -996,68 +1015,6 @@ export class CampaignModel {
       in_queue_total: inQueueTotal,
       next_send_time: nextSendTime
     };
-  }
-
-  static async getCampaignTimeline(campaignId: string, workspaceId: string) {
-    const list = await prisma.campaignContactProgress.findMany({
-      where: {
-        workspaceId,
-        campaignContact: { campaignId }
-      },
-      include: {
-        campaignStep: {
-          include: {
-            stepType: true
-          }
-        },
-        campaignContact: {
-          include: {
-            contact: true
-          }
-        }
-      },
-      orderBy: [
-        { executedAt: 'desc' },
-        { scheduledAt: 'desc' }
-      ],
-      take: 50
-    });
-
-    return list.map(p => {
-      const contact = p.campaignContact.contact;
-      return {
-        id: p.id,
-        workspaceId: p.workspaceId,
-        campaignContactId: p.campaignContactId,
-        campaignStepId: p.campaignStepId,
-        status: p.status,
-        scheduledAt: p.scheduledAt,
-        executedAt: p.executedAt,
-        openedAt: p.openedAt,
-        openCount: p.openCount,
-        clickedAt: p.clickedAt,
-        clickCount: p.clickCount,
-        repliedAt: p.repliedAt,
-        bouncedAt: p.bouncedAt,
-        bounceType: p.bounceType,
-        unsubscribedAt: p.unsubscribedAt,
-        errorLog: p.errorLog,
-        createdAt: p.createdAt,
-        updatedAt: p.updatedAt,
-        callStatus: p.callStatus,
-        callNotes: p.callNotes,
-        messageId: p.messageId,
-        threadId: p.threadId,
-        step_order: p.campaignStep.stepOrder,
-        config_data: p.campaignStep.configData,
-        step_name: p.campaignStep.stepType.displayName,
-        step_type: p.campaignStep.stepType.typeName,
-        category: p.campaignStep.stepType.category,
-        first_name: contact.firstName,
-        last_name: contact.lastName,
-        work_email: contact.workEmail
-      };
-    });
   }
 
   static async getCampaignOpenCount(campaignId: string, contactId: string) {
@@ -1624,6 +1581,280 @@ export class CampaignModel {
     });
     return count > 0;
   }
-}
 
+  /**
+   * Batch version: returns a Set of linkedinUrls already enrolled in any campaign.
+   * Single DB query instead of N individual queries.
+   */
+  static async bulkCheckContactsInCampaigns(workspaceId: string, linkedinUrls: string[]): Promise<Set<string>> {
+    if (linkedinUrls.length === 0) return new Set();
+    const rows = await prisma.campaignContact.findMany({
+      where: {
+        workspaceId,
+        contact: {
+          linkedinUrl: { in: linkedinUrls },
+          deletedAt: null
+        }
+      },
+      select: { contact: { select: { linkedinUrl: true } } }
+    });
+    const result = new Set<string>();
+    for (const row of rows) {
+      if (row.contact?.linkedinUrl) result.add(row.contact.linkedinUrl);
+    }
+    return result;
+  }
+
+  static async getCampaignById(campaignId: string, workspaceId: string) {
+    return prisma.campaign.findFirst({
+      where: { id: campaignId, workspaceId, deletedAt: null },
+      include: {
+        folder: true,
+        tagMappings: {
+          include: {
+            tag: true
+          }
+        },
+        steps: {
+          include: {
+            stepType: true
+          },
+          orderBy: {
+            stepOrder: 'asc'
+          }
+        }
+      }
+    });
+  }
+
+  static async getCampaignRecipients(params: {
+    campaignId: string;
+    workspaceId: string;
+    page: number;
+    limit: number;
+    search: string;
+    statusFilter?: string;
+    sortBy?: string;
+  }) {
+    const skip = (params.page - 1) * params.limit;
+    
+    const where: any = {
+      campaignId: params.campaignId,
+      workspaceId: params.workspaceId,
+      contact: {
+        deletedAt: null
+      }
+    };
+
+    if (params.statusFilter) {
+      where.status = params.statusFilter;
+    }
+
+    if (params.search) {
+      where.contact = {
+        deletedAt: null,
+        OR: [
+          { firstName: { contains: params.search, mode: 'insensitive' } },
+          { lastName: { contains: params.search, mode: 'insensitive' } },
+          { workEmail: { contains: params.search, mode: 'insensitive' } },
+          { linkedinUrl: { contains: params.search, mode: 'insensitive' } }
+        ]
+      };
+    }
+
+    const orderBy: any = {};
+    if (params.sortBy === 'name') {
+      orderBy.contact = { firstName: 'asc' };
+    } else {
+      orderBy.createdAt = 'desc';
+    }
+
+    const [items, total] = await Promise.all([
+      prisma.campaignContact.findMany({
+        where,
+        skip,
+        take: params.limit,
+        orderBy,
+        include: {
+          campaign: true,
+          contact: true,
+          progressRecords: {
+            include: {
+              campaignStep: {
+                include: {
+                  stepType: true
+                }
+              }
+            }
+          }
+        }
+      }),
+      prisma.campaignContact.count({ where })
+    ]);
+
+    return { items, total };
+  }
+
+  static async getCampaignTimeline(params: {
+    campaignId: string;
+    workspaceId: string;
+    page: number;
+    limit: number;
+    statusFilter?: string;
+  }) {
+    const skip = (params.page - 1) * params.limit;
+    
+    const where: any = {
+      workspaceId: params.workspaceId,
+      campaignContact: {
+        campaignId: params.campaignId
+      }
+    };
+
+    if (params.statusFilter && params.statusFilter !== 'all') {
+      where.status = params.statusFilter;
+    }
+
+    const [items, total] = await Promise.all([
+      prisma.campaignContactProgress.findMany({
+        where,
+        skip,
+        take: params.limit,
+        orderBy: { executedAt: 'desc' },
+        include: {
+          campaignContact: {
+            include: {
+              contact: true
+            }
+          },
+          campaignStep: {
+            include: {
+              stepType: true
+            }
+          }
+        }
+      }),
+      prisma.campaignContactProgress.count({ where })
+    ]);
+
+    return { items, total };
+  }
+
+  static async getRawCampaignProgressStats(campaignId: string, workspaceId: string) {
+    const progress = await prisma.campaignContactProgress.findMany({
+      where: {
+        workspaceId,
+        campaignContact: {
+          campaignId
+        }
+      },
+      include: {
+        campaignStep: {
+          include: {
+            stepType: true
+          }
+        }
+      }
+    });
+
+    return progress;
+  }
+
+  static async getCampaignStatsAggregated(params: {
+    workspaceId: string;
+    userId: string;
+    channelType?: string;
+    range: string;
+  }) {
+    const now = new Date();
+    let startDate = new Date();
+
+    if (params.range === '7d') {
+      startDate.setDate(now.getDate() - 7);
+    } else if (params.range === '14d') {
+      startDate.setDate(now.getDate() - 14);
+    } else if (params.range === '30d') {
+      startDate.setDate(now.getDate() - 30);
+    }
+
+    const whereClause: any = {
+      workspaceId: params.workspaceId,
+      campaignContact: {
+        campaign: {
+          userId: params.userId,
+          deletedAt: null,
+          ...(params.channelType && { channelType: params.channelType })
+        }
+      },
+      OR: [
+        { executedAt: { gte: startDate } },
+        { bouncedAt: { gte: startDate } }
+      ]
+    };
+
+    const progressRecords = await prisma.campaignContactProgress.findMany({
+      where: whereClause,
+      include: {
+        campaignStep: {
+          include: {
+            stepType: true
+          }
+        }
+      }
+    });
+
+    let sent = 0;
+    let opened = 0;
+    let replied = 0;
+    let bounced = 0;
+    let failed = 0;
+    let unsubscribed = 0;
+
+    for (const record of progressRecords) {
+      const isEmail = record.campaignStep.stepType.category === 'Email';
+      const isLinkedIn = record.campaignStep.stepType.category === 'LinkedIn';
+
+      if (record.status === 'executed' || record.bouncedAt) {
+        sent++;
+      }
+      if (record.openCount > 0 || record.repliedAt) {
+        opened++;
+      }
+      if (record.repliedAt) {
+        replied++;
+      }
+      if (record.bouncedAt) {
+        bounced++;
+      }
+      if (record.status === 'failed' && !record.bouncedAt) {
+        failed++;
+      }
+      if (record.unsubscribedAt) {
+        unsubscribed++;
+      }
+    }
+
+    const openRate = sent > 0 ? (opened / sent) * 100 : 0;
+    const replyRate = sent > 0 ? (replied / sent) * 100 : 0;
+    const bounceRate = sent > 0 ? (bounced / sent) * 100 : 0;
+
+    return {
+      sent,
+      opened,
+      openRate,
+      replied,
+      replyRate,
+      bounced,
+      bounceRate,
+      failed,
+      unsubscribed
+    };
+  }
+
+  static async getCampaignEnrolledCount(campaignId: string, workspaceId: string) {
+    return prisma.campaignContact.count({
+      where: { campaignId, workspaceId }
+    });
+  }
+}
 
